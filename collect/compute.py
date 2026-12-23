@@ -132,26 +132,32 @@ def unit_scale(value, expected):
     return None
 
 
-def one_year(f, year, capital, later):
-    """One filing in rupees, with its equity capital and net worth. `later` is the next year's filing of the same type."""
+def one_year(f, year, capital, later, other):
+    """One filing in rupees, with its equity capital and net worth.
+
+    `later` is the next year's filing of the same type. `other` is the nearest filing of any type; it only
+    helps to notice typing mistakes.
+    """
     notes = []
     cap, paid = f.get("share_capital") or f.get("paid_up") or None, f.get("paid_up") or None
     if later and later["year"] != year + 1:
         later = None
-    k, only_capital = unit_scale(cap, capital), None
-    if cap and later and later.get("total"):
+    k, only_capital, like = unit_scale(cap, capital), None, later or other or {}
+    if cap and like.get("total"):
         # The same digits as next year's capital but with zeros too many or too few: a typing mistake.
         for n in range(-7, 8):
-            if n and abs(cap * 10.0 ** n / later["total"] - 1) < 0.005:
+            if n and abs(cap * 10.0 ** n / like["total"] - 1) < 0.005:
                 only_capital = 10.0 ** n
-    if (k != 1 or only_capital) and later and later.get("revenue") and f.get("revenue"):
+    if (k != 1 or only_capital) and f.get("revenue"):
         # Is the whole filing in another unit, or only the capital mistyped? The next year's sales tell.
         def away(m):
-            return abs(math.log10(f["revenue"] * m / later["revenue"]))
+            if like.get("revenue"):
+                return abs(math.log10(f["revenue"] * m / like["revenue"]))
+            return 0 if 1e6 <= f["revenue"] * m <= 5e11 else 9  # nothing to compare with: 10 lakh to 50,000 crore is believable
         whole = only_capital or k
-        if whole and away(whole) < away(1) and away(whole) <= 1:
+        if whole and f["revenue"] > 0 and away(whole) < away(1) and away(whole) <= 1:
             k, only_capital = whole, None
-        elif away(1) <= 1:
+        elif f["revenue"] < 0 or away(1) <= 1:
             k = 1
             cap = cap * only_capital if only_capital else None
             paid = paid * only_capital if only_capital and paid else None
@@ -215,14 +221,18 @@ def finances(years, capital):
     """Yearly figures. Consolidated results are used where the company files them, else standalone."""
     out = {k: {} for k in ("revenue_history", "ebitda_history", "pat_history", "pat_owners_history", "net_worth_history",
                            "paid_up_capital_history", "tangible_assets_history", "monetary_pct_history")}
-    chosen, used, warnings = {}, {}, []
+    chosen, alone, used, warnings = {}, {}, {}, []
     for kind in ("standalone", "consolidated"):
         later = None
         for end in sorted(years, reverse=True):
             if kind in years[end]:
-                g = one_year(years[end][kind], int(end[:4]), capital, later)
+                year = int(end[:4])
+                other = next((alone[y] for y in (year + 1, year, year - 1) if y in alone), None) if kind == "consolidated" else None
+                g = one_year(years[end][kind], year, capital, later, other)
                 chosen[end] = (kind, g)  # consolidated is read last and wins
                 later = None if g.get("bad") else g
+                if later and kind == "standalone":
+                    alone[year] = g
     for end in sorted(chosen):
         (kind, g), y, f = chosen[end], end[:4], years[end][chosen[end][0]]
         warnings += g["notes"]
