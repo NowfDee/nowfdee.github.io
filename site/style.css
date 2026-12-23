@@ -65,6 +65,13 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
 .more:hover { background: #eaf0f8; }
 [hidden] { display: none !important; }
 
+/* BSE SME: one address for the list and for one company */
+.one #bse-all, html:not(.one) #bse-one { display: none; }
+#bse-one .verdict { margin: 18px 0 14px; }
+#bse-top:focus { outline: 0; }
+#bse-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; margin: 18px 0; } #bse-steps .more { margin: 0; }
+#bse-links { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+
 /* Company */
 .where { color: var(--soft); }
 .facts { display: grid; grid-template-columns: repeat(4, 1fr); margin: 18px 0 8px; padding: 0; border-top: 1px solid var(--line); }
@@ -126,6 +133,7 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
 
 @media (min-width: 1000px) { /* columns stay in place when the list is filtered */
   .list { table-layout: fixed; } .list th:nth-child(2) { width: 120px; } .list th:nth-child(3) { width: 205px; } .list th:nth-child(n+4) { width: 195px; }
+  .bse th:nth-child(2) { width: 200px; } .bse th:nth-child(3) { width: 130px; } .bse th:nth-child(n+4) { width: 300px; }
 }
 @media (max-width: 999px) { .list .res { white-space: normal; } .list td:nth-child(2) { white-space: nowrap; } .list thead .n { white-space: normal; } }
 @media (max-width: 800px) {
@@ -167,6 +175,7 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
   .list td + td::before { color: var(--soft); font-size: 13px; display: block; }
   .list td:nth-child(2)::before { content: "Listed since"; } .list td:nth-child(3)::before { content: "Average market cap"; }
   .list td:nth-child(4)::before { content: "Move to NSE main board"; } .list td:nth-child(5)::before { content: "Move to BSE main board"; }
+  .bse td:nth-child(3)::before { content: "Last price"; } .bse td:nth-child(4)::before { content: "Answer so far"; } .bse td:nth-child(4) { grid-column: 1 / -1; }
   .more { width: 100%; }
 }
 @media (max-width: 420px) { .form fieldset { grid-template-columns: 1fr; } }

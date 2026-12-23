@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { esc, fmt, mark, routeView, differences, history, inWords, verdictText, check, verdict, longDate, ROUTES } from "./render.js";
+import { listing, watched, since, given, ruleData } from "./bse-check.js";
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, ".."), dist = join(root, "dist");
 const facts = JSON.parse(readFileSync(join(root, "build", "facts.json"), "utf8"));
@@ -27,7 +28,7 @@ const pages = [];
 
 function page(path, { title, description, body, scripts = "", noindex }) {
   const depth = path.split("/").length - 1, up = noindex ? new URL(SITE).pathname : "../".repeat(depth) || "./";
-  const nav = [["", "Companies"], ["bse-check/", "BSE SME check"], ["compare/", "NSE vs BSE"], ["rules/", "Rules"]]
+  const nav = [["", "Companies"], ["bse-check/", "BSE SME"], ["compare/", "NSE vs BSE"], ["rules/", "Rules"]]
     .map(([to, text]) => `<a href="${up}${to}"${path === `${to}index.html` ? ' aria-current="page"' : ""}>${text}</a>`).join("");
   const html = `<!DOCTYPE html>
 <html lang="en-IN" data-base="${up}" data-until="${until}">
@@ -113,7 +114,7 @@ ${search("Name, symbol or BSE code", true)}
 <noscript><p>Search needs JavaScript. All NSE SME companies are in the list below.</p></noscript>
 <h2>All NSE SME companies</h2>
 <p>${clear} of ${list.length} companies have no failed rule for the NSE main board so far. None is confirmed yet: each one still has rules to check yourself. An NSE SME company that meets the NSE rules can apply to NSE and BSE together; BSE then accepts NSE's in-principle approval.</p>
-<p>Prices up to ${longDate(until)}. For BSE SME companies, use the search above.</p>
+<p>Prices up to ${longDate(until)}. Companies on the SME section of BSE are in <a href="bse-check/">their own list</a>.</p>
 <dl class="key"><div><dt class="res fail">3 failed</dt><dd>3 rules are not met on the published figures.</dd></div>
 <div><dt class="res manual">None failed, ${usual} to check</dt><dd>Nothing has failed. For ${usual} rules you still need a document, a missing figure or a website such as SEBI or NCLT. The company page lists them.</dd></div></dl>
 <div class="tools"><label>Show <select id="filter"><option value="all">all companies</option><option value="nse">none failed for NSE main board</option><option value="bse">none failed for BSE main board</option><option value="age">listed for 3 years or more</option></select></label>
@@ -124,37 +125,72 @@ ${sorted.map((d) => { const a = answers.get(d.symbol); return `<tr data-size="${
 <button class="more" type="button">Show more companies</button>`,
 });
 
-// ── BSE SME check ───────────────────────────────────────────────────────────
+// ── BSE SME: the list, and the page of one company (filled in by bse-check.js) ──
 const latest = list.map((d) => Object.keys(d.revenue_history || {}).sort().at(-1)).filter(Boolean).sort();
 const lastFY = Number(latest[latest.length >> 1]); // the year most companies have filed, so it moves on in May, not with the first filing
 const ys = [lastFY, lastFY - 1, lastFY - 2];
-const field = (n, text, hint, kind = 'type="text" inputmode="decimal"') => `<div class="field"${n === "mcap" ? ' id="mcap-box"' : ""}><label for="f-${n}">${text}</label><input id="f-${n}" name="${n}" ${kind} autocomplete="off" aria-describedby="h-${n}"><small id="h-${n}">${hint}</small></div>`;
+const field = (n, text, hint, kind = 'type="text" inputmode="decimal"') => `<div class="field"><label for="f-${n}">${text}</label><input id="f-${n}" name="${n}" ${kind} autocomplete="off" aria-describedby="h-${n}"><small id="h-${n}">${hint}</small></div>`;
+const bse = Object.values(facts.bse).sort((x, y) => x.name.localeCompare(y.name)), done = bse.filter((b) => listing(b)?.done).length;
+const soFar = (b) => {
+  const l = listing(b);
+  if (!l) return `<span class="res manual">Listing date not certain, please add it</span>`;
+  if (!l.done) return `<span class="res fail">Not yet: 3 years on ${longDate(l.on)}</span>`;
+  const fact = watched(b) ? `<span class="sym">${esc(watched(b).split(". ")[0])}</span>` : "";
+  if (!b.figures) return `<span class="res manual">3 years done, figures needed</span>${fact}`;
+  const d = ruleData(b, given(b, ys), ys, b.data_until);
+  return ["BSE", "NSE"].map((to) => `${to} main board: ${cell(verdict(`BSE>${to}`, check(`BSE>${to}`, d)))}`).join("<br>") + fact;
+};
+// app.js filters the rows: "age" shows those with data-old (3 years done), "nse" those with data-nse="0" (here: not yet).
+const bseRow = (b) => `<tr data-listed="${b.first_trade_date || "9"}"${listing(b)?.done ? " data-old" : listing(b) ? ' data-nse="0"' : ""}><td><a href="?code=${b.code}">${esc(b.name)}</a><span class="sym">${b.code}</span></td><td>${b.first_trade_date ? since(b) : "Not certain"}</td><td class="n">${fmt(b.last_close, "Rs")}</td><td>${soFar(b)}</td></tr>`;
+const away = (id, url, text) => `<a${id} href="${url}" target="_blank" rel="noopener">${text}<span class="sr"> (opens in a new tab)</span></a>`;
 page("bse-check/index.html", {
-  title: "Check a BSE SME company against the main board rules",
-  description: "Type a BSE SME company's figures and see which NSE and BSE main board rules it passes.",
+  title: "BSE SME companies: which can move to the main board?",
+  description: `All ${bse.length} BSE SME companies: which have completed 3 years of listing, when the others will, and a check of the other main board rules.`,
   scripts: `<script type="module" src="{a}bse-check.js"></script>`,
-  body: `<h1 id="bse-name">Check a BSE SME company</h1><p class="where" id="bse-line"></p><p class="notes" id="bse-warn" hidden></p>
-<p>BSE does not let websites read company filings automatically. Prices are filled in for you. Please copy the other figures from the company's filings. They stay in your own browser.</p>
-<p id="bse-links" hidden><a href="https://www.bseindia.com/corporates/ann.html" rel="noopener">Open BSE company filings</a></p>
-<form class="form" id="bse-form" data-years="${ys.join(",")}" novalidate>
+  body: `<script>if (/[?&](code=[^&]|own)/.test(location.search)) document.documentElement.classList.add("one")</script>
+<div id="bse-all">
+<h1>BSE SME companies</h1>
+<p>A company on the SME section of BSE can move to the main board of BSE or NSE only after 3 full years of listing. This list shows which companies have done that, and when the others will.</p>
+<p>${done} of ${bse.length} companies have completed 3 years. Open a company to see its answer and to check the other rules. Prices up to ${longDate(until)}.</p>
+<noscript><p>The page of a single company needs JavaScript.</p></noscript>
+<div class="tools"><label>Show <select id="filter"><option value="all">all companies</option><option value="age">3 years completed</option><option value="nse">not yet 3 years</option></select></label>
+<label>Sort by <select id="sort"><option value="best">name, A to Z</option><option value="age">oldest listing</option></select></label><span id="count" role="status"></span></div>
+<table class="list bse"><thead><tr><th>Company</th><th>Listed since</th><th class="n">Last price</th><th>Answer so far</th></tr></thead><tbody>
+${bse.map(bseRow).join("\n")}
+</tbody></table>
+<button class="more" type="button">Show more companies</button>
+<h2>Company not in the list?</h2>
+<p><a href="?own">Enter its figures yourself</a> to see which rules it passes.</p>
+<p class="small">“Listed since” is the first day the share appears in BSE's daily files. BSE cuts long names after 30 letters.</p>
+</div>
+<div id="bse-one">
+<p class="small"><a href="./">All BSE SME companies</a></p>
+<h1 id="bse-name"></h1><p class="where" id="bse-line"></p>
+<div id="bse-top" class="verdict manual" tabindex="-1" hidden></div>
+<p class="small" id="bse-source" hidden></p><p class="notes" id="bse-warn" hidden></p>
+<div id="bse-steps" hidden><button class="more" type="button" id="bse-open" aria-expanded="false" aria-controls="bse-form"></button>
+<span id="bse-links">${away("", "https://www.bseindia.com/corporates/ann.html", "Company filings on BSE")} ${away(' id="bse-screener"', "https://www.screener.in/", "Look it up on Screener")}</span></div>
+<form class="form" id="bse-form" data-years="${ys.join(",")}" novalidate hidden>
+<p id="bse-how"></p>
 <fieldset><legend>From the latest shareholding pattern</legend>
 ${field("shares", "Total number of shares", "Total shares held, in the row Total")}
 ${field("holders", "Public shareholders", "Number of shareholders in the row Public, at the end of the last quarter")}
 ${field("promoter", "Promoter holding, %", "Percentage of shares, in the row Promoter and Promoter Group")}
 </fieldset>
-<fieldset><legend>From the yearly results, in ₹ crore</legend>
-<p class="small">Use the consolidated results if the company has them. If the results are in lakh, divide by 100. For a loss, put a minus sign first.</p>
+<fieldset><legend>From the yearly results</legend>
+<p class="small">Type amounts in ₹ crore. If the results are in lakh, divide by 100. Use the consolidated results if the company has them. For a loss, put a minus sign first.</p>
 ${field("rev", `Revenue FY ${ys[0]}, ₹ Cr`, "Revenue from operations, without other income")}
 ${field("pat", `Profit after tax FY ${ys[0]}, ₹ Cr`, "Profit or loss for the year, after tax")}
 ${field("networth", `Net worth FY ${ys[0]}, ₹ Cr`, "Balance sheet: share capital + reserves")}
 ${ys.map((y, i) => field(`e${i + 1}`, `Operating profit (EBITDA) FY ${y}, ₹ Cr`, `${i ? `FY ${y} results: profit` : "Profit"} before tax + finance cost + depreciation − other income`)).join("\n")}
+${field("face", "Face value of one share, ₹", "Next to the share capital. Often 10.")}
 </fieldset>
 <fieldset><legend>About the share</legend>
-${field("face", "Face value of one share, ₹", "In the yearly results, next to the share capital. Often 10.")}
-${field("listed", "Date of listing on BSE SME", "First day of trading, from BSE's listing notice or the annual report", 'type="date"')}
+${field("listed", "Date of listing on the SME board", "First day of trading, from the listing notice or the annual report", 'type="date"')}
 ${field("mcap", "Average market cap, 3 months, ₹ Cr", "Average closing price of the last 3 months × number of shares ÷ 1,00,00,000")}
 </fieldset>
-</form><div id="answer"></div><noscript><p>This page needs JavaScript.</p></noscript>`,
+</form><div id="answer" hidden></div>
+</div>`,
 });
 
 // ── Comparison and rules ────────────────────────────────────────────────────
@@ -168,8 +204,9 @@ page("rules/index.html", {
   title: "Migration rules, sources and how figures are worked out",
   description: "Which NSE and BSE circulars are used, where every figure comes from and how it is calculated.",
   body: `<h1>Rules and sources</h1>
-<h2>Which rules are used</h2>
-<table class="diff"><thead><tr><th>Moving</th><th>Rules</th></tr></thead><tbody>${Object.values(ROUTES).map((r) => `<tr><th scope="row">${r.from} to ${r.to}</th><td data-l="Rules">${esc(r.source)}.${r.note ? ` ${esc(r.note)}` : ""}</td></tr>`).join("")}</tbody></table>
+<h2 id="documents">Official documents</h2>
+<p>The rules on this website come from these documents of NSE and BSE. The links open the exchange's own copy. Before you apply, ask the exchange whether a newer one is out.</p>
+<table class="diff docs"><thead><tr><th>Moving</th><th>Rules used</th><th>Document</th></tr></thead><tbody>${Object.values(ROUTES).map((r) => `<tr><th scope="row">${r.from} to ${r.to}</th><td data-l="Rules used">${esc(r.source)}.${r.note ? ` ${esc(r.note)}` : ""}</td><td data-l="Document">${r.doc ? `<a href="${esc(r.doc[0])}" target="_blank" rel="noopener">${esc(r.doc[1])}</a>` : "No working link to BSE's own copy was found. Ask BSE for the notice by its number."}</td></tr>`).join("")}</tbody></table>
 <h2>What the results mean</h2>
 <table class="diff"><tbody><tr><th scope="row">${mark("PASS")}</th><td>The published figure meets the limit.</td></tr><tr><th scope="row">${mark("FAIL")}</th><td>The published figure does not meet the limit.</td></tr>
 <tr><th scope="row">${mark("MANUAL")}</th><td>The rule needs a document or a search on another website, or the figure was not found. It is never guessed.</td></tr></tbody></table>
@@ -181,7 +218,10 @@ page("rules/index.html", {
 <tr><th scope="row">Shares, promoters, public shareholders</th><td>Latest shareholding pattern filed with NSE, corrected for a later bonus or split.</td></tr>
 <tr><th scope="row">Market cap averages</th><td>Daily closing prices, corrected for bonus and split, × today's number of shares. NSE rules use the middle of each week's highest and lowest close; BSE rules use the plain average.</td></tr>
 <tr><th scope="row">Turnover and number of trades</th><td>NSE daily file, last 6 months.</td></tr>
-<tr><th scope="row">Listing period</th><td>Date of listing in NSE's list of SME companies.</td></tr></tbody></table>
+<tr><th scope="row">Listing period</th><td>Date of listing in NSE's list of SME companies. For BSE SME companies, the first day the share appears in BSE's daily files.</td></tr>
+<tr><th scope="row">Investor complaints</th><td>Complaints still open at the end of the quarter, from the statement each company files with NSE.</td></tr>
+<tr><th scope="row">Surveillance</th><td>NSE's ASM, GSM and ESM lists, read every trading day, and the trade-to-trade series in the daily price files.</td></tr>
+<tr><th scope="row">Promoter holding since listing</th><td>First shareholding pattern at listing against the latest one, corrected for every bonus and split in between.</td></tr></tbody></table>
 <h2>Where to check the rest</h2>
 <ul><li>Investor complaints: <a href="https://scores.sebi.gov.in/" rel="noopener">SEBI SCORES</a></li><li>Orders and debarments: <a href="https://www.sebi.gov.in/enforcement/orders.html" rel="noopener">SEBI orders</a></li><li>Insolvency cases: <a href="https://nclt.gov.in/" rel="noopener">NCLT</a></li><li>Company records: <a href="https://www.mca.gov.in/" rel="noopener">MCA</a></li></ul>
 <p>Found a wrong figure? Compare it with the filing linked on the company page. If the filing itself is wrong, only the company can correct it with NSE.</p>`,

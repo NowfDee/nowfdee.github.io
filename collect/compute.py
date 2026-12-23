@@ -518,7 +518,9 @@ def bse_companies():
         window = {d: v for d, v in rows.items() if d > months_back(calendar[-1], 3)}  # these rules look back 3 months
         _, _, notes, steady = adjust(window, [], None)
         m = market(rows, calendar, None)
-        name = re.sub(r"\s*\([^)]*$", "", names[code])  # BSE cuts long names in the middle of a bracket
+        name = re.sub(r"\s*\([^)]*$", "", names[code])  # BSE cuts names at 30 letters, also in the middle of a bracket
+        if len(names[code]) >= 29:
+            name = re.sub(r" (L|Li|Lim|Limi|Limit|Limite)$", " Limited", name, flags=re.I)
         item = {"code": code, "name": name, "last_close": m["last_close"], "last_traded": m["last_traded"],
                 "data_until": calendar[-1].isoformat()}
         day = first.get(code) if code not in unsure else None

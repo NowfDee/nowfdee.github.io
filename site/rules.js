@@ -4,15 +4,18 @@
 
 export const ROUTES = {
   "NSE>NSE": { from: "NSE SME", to: "NSE main board",
-    source: "NSE circular 0680/2025 (NSE/CML/67671) of 24 April 2025, in force from 1 May 2025" },
+    source: "NSE circular 0680/2025 (NSE/CML/67671) of 24 April 2025, in force from 1 May 2025",
+    doc: ["https://nsearchives.nseindia.com/content/circulars/CML67671.pdf", "NSE circular NSE/CML/67671 (PDF)"] },
   "NSE>BSE": { from: "NSE SME", to: "BSE main board",
     source: "BSE notice 20260223-19, Annexure A, in force from 1 March 2026 (direct listing)",
+    doc: ["https://www.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20260223-19", "BSE notice 20260223-19 (Annexure A is attached there)"],
     note: "Another way: if the company applies to the NSE main board and to BSE at the same time, BSE treats its own " +
           "migration criteria as met once NSE gives in-principle approval (BSE notice 20261202-11, note i)." },
   "BSE>NSE": { from: "BSE SME", to: "NSE main board",
-    source: "NSE master circular of 30 April 2026, section 4.2 (circular NSE/SME/61057 of 7 March 2024), in force from 1 April 2024" },
+    source: "NSE master circular of 30 April 2026, section 4.2 (circular NSE/SME/61057 of 7 March 2024), in force from 1 April 2024",
+    doc: ["https://nsearchives.nseindia.com/content/circulars/SME61057.zip", "NSE circular NSE/SME/61057 (ZIP file, see part B of Annexure 1)"] },
   "BSE>BSE": { from: "BSE SME", to: "BSE main board",
-    source: "BSE notice 20261202-11, in force from 2 December 2026" },
+    source: "BSE notice 20261202-11, in force from 2 December 2026" }, // no official copy with a working address found yet
 };
 
 // ── Building blocks ─────────────────────────────────────────────────────────
@@ -144,7 +147,7 @@ function nseOther(d) {
     ["nso_12", "Material litigation disclosed", "All material litigation, disputes and regulatory actions disclosed to the exchanges on time."],
     ["nso_13", "Surveillance cooling-off", "2 months since the share came out of trade-to-trade or any other surveillance action."],
     ["nso_14", "Investor grievance redressal", "A working investor grievance redressal mechanism."],
-    ["nso_15", "Change in control / use of funds", "Details of any change in control and the use of funds raised from the public."],
+    ["nso_15", "Change in control / use of funds", "Details of any change in control and the use of funds raised from the public. NSE also asks for the PAN and DIN of the directors."],
   ]) manual(res, id, title, note);
   return res;
 }
