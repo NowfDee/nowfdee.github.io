@@ -277,7 +277,35 @@ function bseDirect(d) {
 }
 
 const CHECKS = { "NSE>NSE": nseOwn, "BSE>NSE": nseOther, "BSE>BSE": bseOwn, "NSE>BSE": bseDirect };
-export const check = (route, data) => CHECKS[route](threeYearWindow(data));
+// Surveillance: what each circular says. BSE: "not under ESM, ASM, GSM or trade-to-trade for surveillance reasons".
+// NSE: 2 months since "trade-to-trade or any other surveillance action, by other exchanges", so its own lists may not count.
+const WATCH = {
+  nse_15: { clear: "PASS", ask: "NSE's rule speaks of trade-to-trade or surveillance action “by other exchanges”. Ask NSE whether its own lists count." },
+  nso_13: { clear: "PASS", t2t: "FAIL", listed: "FAIL" },
+  bsd_11: { clear: "PASS", listed: "FAIL", ask: "Only trade-to-trade for surveillance reasons counts. The ASM, GSM and ESM lists on the BSE website show the reason." },
+  bse_14c: { clear: "PASS", listed: "FAIL", ask: "Only trade-to-trade for surveillance reasons counts." },
+};
+
+// Answers read from official lists and filings (collect/compute.py): they replace "check yourself".
+const OFFICIAL = { watch: ["nse_15", "nso_13", "bsd_11", "bse_14c"], ibc: ["nse_10", "nso_9", "bsd_10d", "bse_9d"],
+  complaints: ["nse_13", "bsd_12b", "bse_15"], listing_day: ["nse_9"] };
+
+function withOfficial(rows, official) {
+  if (!official) return rows;
+  const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  for (const [name, ids] of Object.entries(OFFICIAL)) {
+    const a = official[name];
+    for (const r of ids.map((id) => by[id]).filter((x) => a && x)) {
+      const w = name === "watch" && WATCH[r.id], status = w ? w[a.state] || "MANUAL" : a.status;
+      Object.assign(r, { status, shown: a.shown, from: a.from });
+      if (w && status === "MANUAL" && ["t2t", "listed"].includes(a.state)) r.ask = w.ask;
+      if (r.parent) by[r.parent].status = all(rows.filter((x) => x.parent === r.parent));
+    }
+  }
+  return rows;
+}
+
+export const check = (route, data) => withOfficial(CHECKS[route](threeYearWindow(data)), data.official);
 
 // ── Order on the page: rule number and group ────────────────────────────────
 

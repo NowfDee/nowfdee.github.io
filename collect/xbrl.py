@@ -172,3 +172,10 @@ def holding(text):
     if out["promoter_pct"] is not None and out["promoter_pct"] <= 1:
         out["promoter_pct"] = round(out["promoter_pct"] * 100, 4)
     return {k: v for k, v in out.items() if v is not None}
+
+
+def open_complaints(text):
+    """Investor complaints not yet settled at the end of the quarter, or None."""
+    _, facts = read(text)
+    n = _number(facts.get(("NoOfInvestorComplaints", "MainI"), ""))
+    return int(n) if n is not None and n >= 0 else None

@@ -31,8 +31,8 @@ def months_back(d, n):
 
 
 def read_days(exchange):
-    """{share code: {day: (close, shares, turnover in lakh, trades)}}, trading days, names, series."""
-    prices, days, names, series = defaultdict(dict), [], {}, {}
+    """{share code: {day: (close, shares, turnover in lakh, trades)}}, trading days, names, series, last day in trade-to-trade."""
+    prices, days, names, series, t2t = defaultdict(dict), [], {}, {}, {}
     for p in sorted((DATA / "daily" / exchange).glob("*.csv")):
         d = date.fromisoformat(p.stem)
         days.append(d)
@@ -48,9 +48,11 @@ def read_days(exchange):
                     continue
                 prices[r[0]][d] = day
                 series[r[0]] = r[1]
+                if r[1] in ("ST", "SZ", "MT"):
+                    t2t[r[0]] = d
                 if len(r) > 6:
                     names[r[0]] = r[6]
-    return prices, days, names, series
+    return prices, days, names, series, t2t
 
 
 def adjust(rows, events, held_on):
@@ -331,10 +333,82 @@ def years_between(start, today):
     return round(year - start.year + min(int((today - on(year)).days / 3.66) / 100, 0.99), 2)
 
 
+# ── Rules answered from NSE's own lists and filings ─────────────────────────
+# Each answer: status (PASS, FAIL or MANUAL), what the page shows, and where it comes from.
+
+def months_later(d, n):
+    y, m = divmod(d.year * 12 + d.month - 1 + n, 12)
+    last = (date(y + (m + 1) // 12, (m + 1) % 12 + 1, 1) - timedelta(1)).day
+    return date(y, m + 1, min(d.day, last))
+
+
+def fresh(lists, today):
+    """The surveillance lists, unless NSE has not given new ones for more than a week."""
+    return lists if lists.get("until") and (today - date.fromisoformat(lists["until"])).days <= 7 else {}
+
+
+def watched(last_t2t, today, lists, codes):
+    """Surveillance lists and trade-to-trade, now and in the last 2 months. The rules of each route decide what it means."""
+    lists, back = fresh(lists, today), months_back(today, 2)
+    on = [x for s in codes for x in lists.get("now", {}).get(s, [])]
+    seen = max((lists.get("last_seen", {}).get(s, "") for s in codes), default="")
+    done = lambda day: f"The 2 months are complete on {plain_day(str(months_later(day, 2)))}"
+    if on:
+        return {"state": "listed", "shown": f"On NSE's surveillance list: {' and '.join(on)}", "from": f"NSE surveillance lists of {plain_day(lists['until'])}"}
+    if seen and seen > str(back):
+        return {"state": "listed", "shown": f"On an NSE surveillance list until {plain_day(seen)}. {done(date.fromisoformat(seen))}", "from": "NSE surveillance lists"}
+    if last_t2t == today:
+        return {"state": "t2t", "shown": "In the trade-to-trade series today", "from": "the exchange's daily price file"}
+    if last_t2t and last_t2t > back:
+        return {"state": "t2t", "shown": f"In trade-to-trade until {plain_day(str(last_t2t))}. {done(last_t2t)}", "from": "the exchange's daily price files"}
+    if not lists:
+        return None
+    if lists["from"] <= str(back):
+        return {"state": "clear", "shown": "On no list and not in trade-to-trade in the last 2 months", "from": f"NSE surveillance lists up to {plain_day(lists['until'])}"}
+    return {"state": "open", "shown": "On no list today, and not in trade-to-trade in the last 2 months",
+            "from": f"NSE surveillance lists of {plain_day(lists['until'])}. Only a list the share left in the last 2 months is still to be checked"}
+
+
+def insolvency(lists, codes, today):
+    lists = fresh(lists, today)
+    on = [x for s in codes for x in lists.get("now", {}).get(s, []) if "Insolvency" in x or "IBC" in x]
+    return {"status": "FAIL", "shown": f"NSE marks this share for insolvency: {on[0]}", "from": f"NSE surveillance lists of {plain_day(lists['until'])}"} if on else None
+
+
+def complaints_open(c, today):
+    if not c or (today - date.fromisoformat(c["date"])).days > 200:
+        return None
+    n, day = c["open"], plain_day(c["date"])
+    return {"status": "MANUAL" if n else "PASS", "shown": f"{n or 'None'} open on {day}", "from": "the company's quarterly statement to NSE"}
+
+
+def promoters_since(start, h, events, later, today):
+    """Promoter shares now against the day of listing, with every bonus and split since then."""
+    if not start or not start.get("date") or not h or h.get("promoter_shares") is None or not start["promoter_shares"]:
+        return None
+    grown = {(e["ex"], e["factor"]) for e in events if start["date"] < e["ex"] <= today.isoformat() and e["factor"] != 1}
+    f = math.prod(x for _, x in grown)
+    # All shares together can only have grown by at least the same bonus and split; else an event is missing or doubtful.
+    spread = h["shares"] * later / (start["shares"] * f)
+    if grown and spread < 0.97:
+        return None
+    then, now = start["promoter_shares"] * f, h["promoter_shares"] * later
+    pct = now / then * 100
+    # More shares than before without a known bonus: a rights or private issue, or a bonus missing from NSE's list.
+    # A pass must hold in the worst case too.
+    sure = pct / max(spread, 1) >= 50 if pct >= 50 else True
+    return {"status": "FAIL" if pct < 50 else "PASS" if sure else "MANUAL", "value": round(pct, 2),
+            "shown": f"{pct:.0f}% of the listing-day shares" if not 49 <= pct <= 51 else f"{pct:.2f}% of the listing-day shares",
+            "from": f"shareholding patterns: {commas(then)} promoter shares on {plain_day(start['date'])}"
+                    f"{' after later bonus and split' if grown else ''}, {commas(now)} on {plain_day(h['date'])}"
+                    + ("" if sure else ". Many new shares were issued since then, so check whether a bonus is missing")}
+
+
 def nse_companies():
     names, holds = load("companies.json", {}), load("holdings.json", {})
     results, events = load("results.json", {}), load("actions.json", {})
-    prices, calendar, _, series = read_days("nse")
+    prices, calendar, _, series, t2t = read_days("nse")
+    lists, opened, starts = load("surveillance.json", {}), load("complaints.json", {}), load("listing_day.json", {})
     today, out = calendar[-1], {}
 
     def one(sym, c):
@@ -403,6 +477,11 @@ def nse_companies():
         for e in happened:
             if e.get("rights") and held_on and date.fromisoformat(e["ex"]) > held_on - timedelta(45) and e["ex"] <= today.isoformat():
                 doubt(e["rights"], f"a rights issue ({e['text']}, {plain_day(e['ex'])}) may have added shares after the last shareholding pattern")
+        codes = (*c.get("was", []), sym)
+        d["official"] = {k: v for k, v in (
+            ("watch", watched(max((t2t[s] for s in codes if s in t2t), default=None), today, lists, codes)),
+            ("ibc", insolvency(lists, codes, today)), ("complaints", complaints_open(opened.get(sym), today)),
+            ("listing_day", promoters_since(starts.get(sym), h, happened, later, today))) if v}
         if warnings:
             d["warnings"] = warnings
         json.dumps(d, allow_nan=False)  # raises for a figure that is not a number
@@ -421,10 +500,18 @@ def nse_companies():
 
 def bse_companies():
     """BSE does not let programs read company filings, so only price figures are ready-made here."""
-    prices, calendar, names, series = read_days("bse")
+    prices, calendar, names, series, t2t = read_days("bse")
     if not calendar:
         return {}
-    recent, out = calendar[-1] - timedelta(45), {}
+    recent, first, out = calendar[-1] - timedelta(45), load("bse_first.json", {}), {}
+    # BSE gives out codes in the order of listing. A share first seen long after shares with higher codes
+    # had simply not traded before, or came to SME later, so its listing date is not certain.
+    unsure, lowest = set(), "9999"
+    for code in sorted((c for c in first if c.isdigit()), key=int, reverse=True):
+        if first[code]["exact"] and first[code]["first"] > lowest and (date.fromisoformat(first[code]["first"]) - date.fromisoformat(lowest)).days > 30:
+            unsure.add(code)
+        else:
+            lowest = min(lowest, first[code]["first"])
     for code, rows in prices.items():
         if max(rows) < recent:
             continue
@@ -434,11 +521,18 @@ def bse_companies():
         name = re.sub(r"\s*\([^)]*$", "", names[code])  # BSE cuts long names in the middle of a bracket
         item = {"code": code, "name": name, "last_close": m["last_close"], "last_traded": m["last_traded"],
                 "data_until": calendar[-1].isoformat()}
+        day = first.get(code) if code not in unsure else None
+        if day:  # first day in BSE's daily files; not exact = listed on that day or earlier
+            item.update(first_trade_date=day["first"], first_exact=day["exact"],
+                        listed_years=years_between(date.fromisoformat(day["first"]), calendar[-1]))
         if steady and "avg_close_3m" in m:
             item["avg_close_3m"] = round(m["avg_close_3m"], 4)
             item["avg_close_3m_weekly"] = round(m["avg_close_3m_weekly"], 4)
         elif notes:
             item["warning"] = notes[-1]
+        watch = watched(t2t.get(code), calendar[-1], {}, ())
+        if watch:
+            item["official"] = {"watch": watch}
         out[code] = item
     return out
 

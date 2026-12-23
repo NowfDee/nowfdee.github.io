@@ -11,6 +11,7 @@ import io
 import json
 import re
 import sys
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -188,6 +189,67 @@ def daily(exchange, url, parse, columns, minimum):
     log(f"{exchange} daily files: {new} new, {len(list(folder.glob('*.csv')))} kept")
 
 
+# ── First day of every BSE SME share ────────────────────────────────────────
+
+BSE_OLD_DAY = "https://www.bseindia.com/download/BhavCopy/Equity/EQ_ISINCODE_{:%d%m%y}.zip"  # until the end of 2023
+
+
+def _bse_codes(day):
+    """Codes of all SME shares in the file of one day, or None when there is no file."""
+    raw = nse.get((BSE_DAY if day.year >= 2024 else BSE_OLD_DAY).format(day))
+    if raw[:2] == b"PK":
+        z = zipfile.ZipFile(io.BytesIO(raw))
+        raw = z.read(z.namelist()[0])
+    text = raw.decode("utf-8", "replace")
+    if text.lstrip().startswith("<"):
+        return None
+    out = set()
+    for r in csv.DictReader(io.StringIO(text)):
+        if (r.get("SctySrs") or r.get("SC_GROUP") or "").strip() in BSE_SERIES:
+            out.add((r.get("FinInstrmId") or r.get("SC_CODE")).strip())
+    return out
+
+
+def bse_first_days():
+    """BSE gives no list with listing dates, so the first day a share appears in the daily files is used.
+
+    `exact` is false for shares that were there before the first file read: they were listed on that day or earlier.
+    The long look back (3 years and 2 months of files) happens only once; after that new shares are added day by day.
+    """
+    known, today = load("bse_first.json", {}), datetime.now(IST).date()
+
+    def codes(d):
+        try:
+            return d, _bse_codes(d)
+        except nse.NotFound:
+            return d, None
+
+    if not known:
+        days = [today - timedelta(n) for n in range(1160, 0, -1)]
+        started = False
+        with ThreadPoolExecutor(4) as pool:
+            for d, found in pool.map(codes, [d for d in days if d.weekday() < 5]):
+                for c in found or ():
+                    known.setdefault(c, {"first": d.isoformat(), "exact": started and (d - days[0]).days > 45})
+                started = started or bool(found)
+        # Older shares: one file a month back to the start of BSE SME in 2012 gives "listed on this day or earlier".
+        months = [date(y, m, x) for y in range(2012, today.year) for m in range(1, 13) for x in (10, 11, 12)
+                  if date(y, m, x) < days[0]]
+        with ThreadPoolExecutor(4) as pool:
+            for d, found in pool.map(codes, [d for d in months if d.weekday() < 5]):
+                for c in found or ():
+                    if c in known and d.isoformat() < known[c]["first"]:
+                        known[c] = {"first": d.isoformat(), "exact": False}
+    else:
+        for p in sorted((DATA / "daily" / "bse").glob("*.csv")):
+            for r in csv.reader(p.read_text("utf-8").splitlines()[1:]):
+                known.setdefault(r[0], {"first": p.stem, "exact": True})
+    if len(known) < 300:
+        raise ValueError(f"first days of only {len(known)} BSE shares")
+    save("bse_first.json", known)
+    log("first days of BSE SME shares:", len(known))
+
+
 # ── Company actions that change the share price ─────────────────────────────
 
 def action_factor(subject):
@@ -203,10 +265,14 @@ def action_factor(subject):
     return factor if factor != 1 else None
 
 
-def actions():
-    today = datetime.now(IST).date()
-    rows = nse.api("corporates-corporateActions", index="sme",
-                   from_date=f"{today - timedelta(KEEP_DAYS + 200):%d-%m-%Y}", to_date=f"{today:%d-%m-%Y}")
+def actions(full):
+    today, rows = datetime.now(IST).date(), []
+    # Every bonus and split since a company was listed is needed to compare promoter shares with the listing day.
+    since = date(2012, 9, 1) if full else today - timedelta(KEEP_DAYS)
+    while since <= today:
+        end = min(since + timedelta(364), today)
+        rows += nse.api("corporates-corporateActions", index="sme", from_date=f"{since:%d-%m-%Y}", to_date=f"{end:%d-%m-%Y}")
+        since = end + timedelta(1)
     out = {}
     for r in rows:
         ex, f = parse_day(r.get("exDate") or ""), action_factor(r.get("subject") or "")
@@ -219,9 +285,9 @@ def actions():
                 out[r["symbol"]].append(item)
     for s, items in load("actions.json", {}).items():  # an empty or short answer must not wipe known events
         for x in items:
-            if x["ex"] >= f"{today - timedelta(KEEP_DAYS + 200)}" and x["ex"] not in {y["ex"] for y in out.get(s, [])}:
+            if x["ex"] not in {y["ex"] for y in out.get(s, [])}:
                 out.setdefault(s, []).append(x)
-    save("actions.json", out)
+    save("actions.json", {s: sorted(v, key=lambda x: (x["ex"], x["text"])) for s, v in out.items()})
     log("bonus, split and rights events:", sum(map(len, out.values())))
 
 
@@ -372,6 +438,97 @@ def holdings(full):
     save("holdings.json", {s: v for s, v in store.items() if s in known})
 
 
+# ── Official answers to rules that no yearly result can answer ───────────────
+
+def complaints(full):
+    """Investor complaints still open at the end of the quarter, from the governance filing every company sends."""
+    today = datetime.now(IST).date()
+    known, store, newest = load("companies.json", {}), load("complaints.json", {}), {}
+    for x in nse.api("integrated-filing-results", timeout=90, index="sme", size=20000,
+                     from_date=f"{today - timedelta(200 if full or not store else 45):%d-%m-%Y}", to_date=f"{today:%d-%m-%Y}"):
+        day, sent = parse_day(x.get("qe_Date") or ""), parse_day(x.get("creation_Date") or x.get("broadcast_Date") or "")
+        if "Governance" in (x.get("type") or "") and x.get("symbol") in known and day and (x.get("xbrl") or "").endswith(".xml"):
+            key = (day, sent or datetime.min, x["xbrl"])
+            newest[x["symbol"]] = max(newest.get(x["symbol"], key), key)
+    todo = [(s, k) for s, k in newest.items()
+            if k[2] != store.get(s, {}).get("file") and k[0].date().isoformat() >= store.get(s, {}).get("date", "")]
+    log("complaint files to read:", len(todo))
+
+    def one(job):
+        sym, (day, _, url) = job
+        try:
+            return sym, day, url, xbrl.open_complaints(xml(url))
+        except Exception as e:
+            problems.append(f"complaints {sym}: {e!r}")
+            return sym, day, url, None
+
+    with ThreadPoolExecutor(4) as pool:
+        for sym, day, url, n in pool.map(one, todo):
+            if n is not None:
+                store[sym] = {"date": day.date().isoformat(), "open": n, "file": url}
+    save("complaints.json", {s: v for s, v in store.items() if s in known})
+
+
+def listing_day():
+    """Promoter shares on the day of listing: the first shareholding pattern NSE has. Read once for each company."""
+    today = datetime.now(IST).date()
+    known, store = load("companies.json", {}), load("listing_day.json", {})
+    todo = [(s, date.fromisoformat(c["listed"])) for s, c in known.items() if c["listed"] and s not in store]
+    log("first shareholding patterns to read:", len(todo))
+
+    def one(job):
+        sym, listed = job
+        try:
+            found = []
+            for x in nse.api("corporate-share-holdings-master", index="sme", symbol=sym, from_date=f"{listed - timedelta(20):%d-%m-%Y}",
+                             to_date=f"{min(listed + timedelta(250), today):%d-%m-%Y}"):
+                day = parse_day(x.get("date") or "")
+                # From the last days before listing (after the IPO allotment); older ones show shares sold in the IPO.
+                if x.get("symbol") == sym and day and day.date() >= listed - timedelta(7) and (x.get("xbrl") or "").endswith(".xml"):
+                    found.append((day.date(), x["xbrl"]))
+            for day, url in sorted(found):
+                if abs((day - listed).days) > 20:  # a later pattern may already hold sales or new shares
+                    break
+                try:
+                    got = xbrl.holding(xml(url))
+                except nse.NotFound:  # listed, but the file is gone
+                    continue
+                if got.get("shares") and got.get("promoter_shares") is not None:
+                    return sym, {"date": day.isoformat(), "shares": got["shares"], "promoter_shares": got["promoter_shares"], "file": url}
+            # Older patterns exist only on paper. A new company gets 60 days to send its first one.
+            return sym, {"date": None} if (today - listed).days > 60 else None
+        except Exception as e:
+            problems.append(f"first pattern {sym}: {e!r}")
+            return sym, None
+
+    with ThreadPoolExecutor(4) as pool:
+        for sym, got in pool.map(one, todo):
+            if got:
+                store[sym] = got
+    save("listing_day.json", {s: v for s, v in store.items() if s in known})
+
+
+def surveillance():
+    """Shares on NSE's ASM, GSM and ESM lists today, and the last day each one was seen there."""
+    today, known = f"{datetime.now(IST).date()}", load("companies.json", {})
+    old = load("surveillance.json", {"from": today, "last_seen": {}})
+    asm = json.loads(nse.get(nse.API + "reportASM?json=true"))
+    lists = [asm["longterm"]["data"], asm["shortterm"]["data"], nse.api("reportGSM", json="true"), nse.api("reportESM", json="true")]
+    if min(map(len, lists)) == 0 or sum(map(len, lists)) < 60:
+        raise ValueError(f"surveillance lists look incomplete: {[len(x) for x in lists]}")
+    now = {}
+    for x in (x for part in lists for x in part):
+        if x["symbol"] in known:
+            now.setdefault(x["symbol"], [])
+            if x["survDesc"].strip() not in now[x["symbol"]]:
+                now[x["symbol"]].append(x["survDesc"].strip())
+    seen = {**old["last_seen"], **{s: today for s in now}}
+    # A gap of more than a week in our own records: count the two months again from today.
+    start = old["from"] if (date.fromisoformat(today) - date.fromisoformat(old.get("until", today))).days <= 7 else today
+    save("surveillance.json", {"from": start, "until": today, "now": now, "last_seen": {s: d for s, d in seen.items() if s in known}})
+    log("SME shares under surveillance today:", len(now))
+
+
 # ── Run ─────────────────────────────────────────────────────────────────────
 
 def main():
@@ -387,9 +544,13 @@ def main():
         ("BSE daily files", lambda: daily("bse", BSE_DAY, _bse_rows,
                                           ["code", "series", "close", "shares", "turnover_lakh", "trades", "name"],
                                           100)),
-        ("company actions", actions),
+        ("BSE first days", bse_first_days),
+        ("company actions", lambda: actions(full)),
         ("shareholding", lambda: holdings(full)),
         ("yearly results", lambda: results(full)),
+        ("investor complaints", lambda: complaints(full)),
+        ("listing-day shareholding", listing_day),
+        ("surveillance lists", surveillance),
     ]:
         try:
             job()

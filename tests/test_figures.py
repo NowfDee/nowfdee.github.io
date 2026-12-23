@@ -98,5 +98,47 @@ for rid in ("nse_3", "nse_8", "nso_5", "bsd_3", "bsd_5", "nse_4", "bse_5", "bse_
     ok(f"{rid}: a missing year is never replaced by an older one", gap[rid] == "MANUAL", gap[rid])
     ok(f"{rid}: passes with all years", full[rid] == "PASS", full[rid])
 
+D = date.fromisoformat
+today = D("2026-12-22")
+lists = {"from": "2026-08-01", "until": "2026-12-22", "now": {"A": ["ESM Stage I"], "I": ["Insolvency and Bankruptcy Code (IBC) - Receipt"]},
+         "last_seen": {"A": "2026-12-22", "B": "2026-11-30", "C": "2026-10-01"}}
+for name, args, want in (
+        ("on a surveillance list today", (None, today, lists, ("A",)), "listed"), ("left the list 3 weeks ago", (None, today, lists, ("B",)), "listed"),
+        ("left the list long ago", (None, today, lists, ("C",)), "clear"), ("never on a list", (None, today, lists, ("Z",)), "clear"),
+        ("in trade-to-trade today", (today, today, lists, ("Z",)), "t2t"), ("left trade-to-trade 1 month ago", (D("2026-11-20"), today, lists, ("Z",)), "t2t"),
+        ("left trade-to-trade 2 months ago", (D("2026-10-22"), today, lists, ("Z",)), "clear"),
+        ("our records are too young", (None, today, {**lists, "from": "2026-12-01"}, ("Z",)), "open"),
+        ("lists have stopped", (None, today, {**lists, "until": "2026-12-01"}, ("A",)), None), ("BSE share, no lists", (None, today, {}, ()), None)):
+    got = compute.watched(*args)
+    ok(name, (got and got["state"]) == want, got)
+ok("insolvency mark", compute.insolvency(lists, ("I",), today)["status"] == "FAIL" and compute.insolvency(lists, ("A",), today) is None)
+ok("two months later at a month's end", str(compute.months_later(D("2026-12-31"), 2)) == "2027-02-28")
+for n, day, want in ((0, "2026-09-30", "PASS"), (2, "2026-09-30", "MANUAL"), (0, "2026-03-31", None)):
+    got = compute.complaints_open({"open": n, "date": day}, today)
+    ok(f"{n} complaints open on {day}", (got and got["status"]) == want, got)
+start = {"date": "2023-05-10", "shares": 100, "promoter_shares": 70}
+bonus = [{"ex": "2025-01-10", "factor": 2.0, "text": "BONUS 1:1"}, {"ex": "2025-01-10", "factor": 2.0, "text": "Bonus 1:1"}]
+now = lambda shares, mine: {"date": "2026-09-30", "shares": shares, "promoter_shares": mine}
+for name, args, want in (("promoters kept their shares through a bonus", (start, now(210, 140), bonus, 1, today), 100), ("promoters sold most", (start, now(210, 60), bonus, 1, today), 42.86),
+                         ("a bonus after the last pattern", (start, now(100, 70), bonus, 2, today), 100), ("bonus not visible in the share count", (start, now(105, 70), bonus, 1, today), None),
+                         ("no first pattern", ({"date": None}, now(100, 70), [], 1, today), None)):
+    got = compute.promoters_since(*args)
+    ok(name, (got and got["value"]) == want, got)
+def answers(state):
+    case = {"fy": 2026, "official": {"watch": {"state": state, "shown": "x", "from": "y"}, "complaints": {"status": "PASS", "shown": "None", "from": "y"},
+                                     "listing_day": {"status": "PASS", "shown": "90%", "from": "y"}}}
+    out = json.loads(subprocess.run(["node", str(ROOT / "tests" / "run_rules.mjs")], input=json.dumps([case]), capture_output=True, text=True,
+                                    encoding="utf-8", check=True).stdout)[0]
+    return {r[0]: r[1] for route in out.values() for r in route["rows"]}
+
+
+# The circulars differ: BSE counts surveillance lists, NSE speaks of action "by other exchanges".
+for state, want in (("listed", ["MANUAL", "FAIL", "FAIL", "FAIL", "FAIL"]), ("t2t", ["MANUAL", "FAIL", "MANUAL", "MANUAL", "MANUAL"]),
+                    ("open", ["MANUAL"] * 5), ("clear", ["PASS", "PASS", "PASS", "PASS", "MANUAL"])):
+    rows = answers(state)
+    got = [rows[i] for i in ("nse_15", "nso_13", "bsd_11", "bse_14c", "bse_14")]
+    ok(f"surveillance '{state}' on the four routes", got == want, got)
+ok("complaints and listing day reach the rules", [rows[i] for i in ("nse_13", "bse_15", "nse_9", "nse_10")] == ["PASS", "PASS", "PASS", "MANUAL"], rows)
+
 print(f"{sum(checks)} of {len(checks)} passed")
 sys.exit(not all(checks))

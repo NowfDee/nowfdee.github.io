@@ -41,6 +41,7 @@ function needed(r) {
 }
 
 function has(r) {
+  if (r.shown) return esc(r.shown);
   if (r.actual === null) return "";
   if (r.id === "nse_4") return `${r.actual} of 3 years`;
   // Never show "₹10.00 Cr, needs ₹10 Cr, Fail": add digits when rounding hides the difference.
@@ -135,7 +136,8 @@ function remarks(r, { d, ex, results }) {
   const parent = r.id.endsWith("_missing") ? r.parent : r.id, older = olderYear(r, d), nw = r.id.match(/_nw_(\d{4})$/)?.[1];
   if (nw && d.filings?.[nw]?.derived) out.push(`Worked out from the accounts of FY ${Number(nw) + 1}, see the financial history.`);
   if (older) out.push(older);
-  if (SURVEILLANCE.test(r.id) && /^S[TZ]$/.test(d.series)) out.push("<b>This share is in the trade-to-trade series now, so the 2-month period has not started.</b>");
+  if (r.from) out.push(`Source: ${esc(r.from)}.`);
+  if (r.ask) out.push(esc(r.ask));
   if (LODR.test(r.id) && d.series === "SZ") out.push("<b>NSE has put this share in series SZ, which it uses for companies that did not meet some listing conditions.</b>");
   if (YEARLY[parent]) {
     const gone = missing(d, YEARLY[parent]), said = r.id === parent && results.some((s) => s.parent === parent && s.id.endsWith("_missing"));
@@ -144,7 +146,7 @@ function remarks(r, { d, ex, results }) {
     if (doubtful(r, d)) out.push("Not certain. See “Please note” near the top of this page.");
     const where = !results.some((s) => s.parent === r.id) && WHERE.find(([id]) => id.test(r.id));
     if (r.required !== null && r.actual === null && !own) out.push("Fill in the form above and this is checked for you.");
-    else if (where) out.push(`<b>Where to check:</b> ${where[1](ex)}`);
+    else if (where && !r.ask) out.push(`<b>Where to check:</b> ${where[1](ex)}`);
   }
   return out;
 }
@@ -199,12 +201,13 @@ export function verdictText(v) {
 /** "EBITDA ₹0.32 Cr in FY 2026, ₹1.69 Cr in FY 2025 (at least ₹10 Cr needed)"; `rule` is the name just said. */
 function misses(rows, rule, most = 9) {
   const shown = rows.slice(0, most), more = rows.length - shown.length, same = new Map();
-  for (const r of shown) {
+  for (const r of shown.filter((x) => x.shown)) same.set(`|`, [...(same.get("|") || []), has(r)]);
+  for (const r of shown.filter((x) => !x.shown)) {
     const [, title, year] = r.title.match(/^(.*?)(?: (FY \d{4}))?$/), name = title === rule ? "" : year ? `${title} ` : `${title} is `;
     const key = `${name}|${needed(r)}`;
     same.set(key, [...(same.get(key) || []), `${has(r)}${year ? ` in ${year}` : ""}`]);
   }
-  const out = [...same].map(([key, list]) => { const [name, need] = key.split("|"); return `${esc(name)}${list.join(", ")} (${lower(need)} needed)`; });
+  const out = [...same].map(([key, list]) => { const [name, need] = key.split("|"); return key === "|" ? list.join(", ") : `${esc(name)}${list.join(", ")} (${lower(need)} needed)`; });
   return out.join("; ") + (more ? `, and ${plural(more, "more line fails", "more lines fail")}` : "");
 }
 
@@ -215,6 +218,7 @@ function reason(r, { d, results }) {
   if (r.id === "bse_2") return `${name} neither option is met. Option A: ${of("A", 1)}. Option B: ${of("B")}.`;
   if (r.id === "nse_4") return `${name} positive in ${r.actual || "none"} of the 3 years, ${r.required} needed.`;
   if (bad.length) return `${name} ${misses(bad, r.title)}.`;
+  if (r.shown) return `${name} ${lower(has(r)).replace(/^(on|in) nse/, "$1 NSE").replace(/^nse/, "NSE")}.`;
   const done = r.source?.match(/Completes .*$/)?.[0] || (gap(r) && `${gap(r)}.`);
   return [`${name} has ${lower(has(r))}, needs ${lower(needed(r))}.`, done, olderYear(r, d)].filter(Boolean).join(" ");
 }
@@ -226,11 +230,9 @@ function details(v, x) {
   // The BSE check page lists the figures still to type itself.
   const unknown = (r) => (r.required !== null && r.actual === null) || Boolean(YEARLY[r.id] && missing(x.d, YEARLY[r.id]));
   const nos = v.open.filter((r) => unknown(r) || x.results.some((s) => s.parent === r.id && unknown(s))).map((r) => r.no);
-  const figures = nos.length && x.d.symbol ? [`Figures not found or not certain: ${nos.length > 1 ? `rules ${nos.slice(0, -1).join(", ")} and ${nos.at(-1)}` : `rule ${nos[0]}`}.`] : [];
+  const figures = nos.length && x.d.symbol ? [`Figures not found or not certain: ${nos.length > 1 ? `rules ${nos.slice(0, -1).join(", ")} and ${nos.at(-1)}` : `rule ${nos[0]}`}. ${link(`https://www.screener.in/company/${encodeURIComponent(x.d.symbol)}/`, "Look the company up on Screener")}.`] : [];
   if (v.kind === "FAIL") return [...v.failed.map((r) => reason(r, x)), [`${passed}${v.open.length ? `, ${v.open.length} left to check yourself` : ""}.`, ...figures].join(" ")];
-  const out = ["No rule has failed so far, but this is not a confirmed yes. Each amber rule needs a document, a look at SEBI, SCORES or NCLT, or a figure that was not found.", ...figures];
-  const watch = /^S[TZ]$/.test(x.d.series) && v.open.find((r) => SURVEILLANCE.test(r.id) || x.results.some((s) => s.parent === r.id && SURVEILLANCE.test(s.id)));
-  if (watch) out.push(`<b>Look at rule ${watch.no} first:</b> the share is in the trade-to-trade series now.`);
+  const out = ["No rule has failed so far, but this is not a confirmed yes. Each amber rule needs a document, a look at SEBI or NCLT, or a figure that was not found.", ...figures];
   return out;
 }
 
