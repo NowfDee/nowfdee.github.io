@@ -87,6 +87,7 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
 .routes button[aria-selected="true"] .res { color: #fff; }
 .panel { padding-top: 18px; }
 .verdict { border-left: 6px solid; padding: 4px 0 4px 16px; margin-bottom: 12px; }
+.getting { color: var(--soft); border-left: 3px solid var(--line); padding: 4px 12px; }
 .verdict p { margin: 0; max-width: 90ch; } .verdict p + p { margin-top: 5px; }
 .verdict .answer { font-size: 22px; font-weight: bold; line-height: 1.3; }
 .verdict.pass { border-color: var(--pass); } .verdict.pass .answer { color: var(--pass); }

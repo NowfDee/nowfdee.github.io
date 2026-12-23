@@ -1,6 +1,7 @@
 // BSE SME companies. build.mjs writes the list; this script shows one company (?code=534708) or an empty form (?own).
 import { routeView, verdict, check, verdictText, differences, fmt, longDate } from "./render.js";
 import { DIFFERENCES } from "./rules.js";
+import { ask, bseFigures } from "./company.js";
 
 // ── Also used by build.mjs ──────────────────────────────────────────────────
 
@@ -111,6 +112,12 @@ async function onePage() {
       const answer = await fetch(`${page.base}bse.json`);
       company = (await answer.json())[code] || null;
       state = company ? "ready" : "unknown";
+      if (company && !company.figures && page.api) {
+        $("#bse-name").textContent = company.name;
+        $("#bse-line").textContent = "Getting the figures from Screener.in…";
+        const figures = bseFigures(await ask(code), company.avg_close_3m);
+        if (figures) company.figures = figures;
+      }
     } catch { state = "offline"; }
   }
   const until = company?.data_until || page.until, years3 = listing(company), ready = given(company, years);

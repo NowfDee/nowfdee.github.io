@@ -13,8 +13,6 @@ from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
 
-import screener
-
 ROOT = Path(__file__).resolve().parent.parent
 DATA, OUT = ROOT / "data", ROOT / "build"
 CR = 1e7
@@ -489,13 +487,9 @@ def nse_companies():
         json.dumps(d, allow_nan=False)  # raises for a figure that is not a number
         return d
 
-    sc_cache = screener.load_cache()
     for sym, c in names.items():
         try:
-            d = one(sym, c)
-            if sym in sc_cache:
-                screener.fill_missing(d, sc_cache[sym])
-            out[sym] = d
+            out[sym] = one(sym, c)
         except Exception as e:  # one odd company must never stop the update of all the others
             print(f"PROBLEM {sym}: {e!r}")
             out[sym] = {"symbol": sym, "name": c["name"], "isin": c["isin"], "series": c["series"], "first_trade_date": c["listed"],
@@ -510,7 +504,6 @@ def bse_companies():
     if not calendar:
         return {}
     recent, first, out = calendar[-1] - timedelta(45), load("bse_first.json", {}), {}
-    sc_cache = screener.load_cache()
     # BSE gives out codes in the order of listing. A share first seen long after shares with higher codes
     # had simply not traded before, or came to SME later, so its listing date is not certain.
     unsure, lowest = set(), "9999"
@@ -542,10 +535,6 @@ def bse_companies():
         watch = watched(t2t.get(code), calendar[-1], {}, ())
         if watch:
             item["official"] = {"watch": watch}
-        if code in sc_cache:
-            figures = screener.bse_figures(code, sc_cache[code], item.get("avg_close_3m"))
-            if figures:
-                item["figures"] = figures
         out[code] = item
     return out
 

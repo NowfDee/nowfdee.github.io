@@ -140,20 +140,24 @@ for state, want in (("listed", ["MANUAL", "FAIL", "FAIL", "FAIL", "FAIL"]), ("t2
     ok(f"surveillance '{state}' on the four routes", got == want, got)
 ok("complaints and listing day reach the rules", [rows[i] for i in ("nse_13", "bse_15", "nse_9", "nse_10")] == ["PASS", "PASS", "PASS", "MANUAL"], rows)
 
-import screener  # noqa: E402
-sc = {"slug": "AAA", "source_url": "u", "scraped_at": "2026-12-23T12:00", "revenue_history": {"2020": 5, "2024": 80, "2025": 90, "2026": 100}, "ebitda_history": {"2024": 7},
-      "pat_history": {}, "net_worth_history": {"2024": 40, "2026": 99}, "paid_up_capital_cr": 12.5, "promoter_holding_pct": 55.1, "public_shareholders": 700, "face_value": 10}
-def company(**k):
-    return {"symbol": "AAA", "fy": 2026, "revenue_history": {"2025": 90.2}, "ebitda_history": {}, "pat_history": {}, "net_worth_history": {}, "filings": {"2026": {}}, **k}
-d = company(); screener.fill_missing(d, sc)
-ok("Screener fills only gaps in the last 3 years", d["revenue_history"] == {"2024": 80, "2025": 90.2} and d["net_worth_history"] == {"2024": 40}
-   and d["paid_up_capital_cr"] == 12.5 and "public_shareholders" not in d and "Screener.in" in d["warnings"][-1], d)
-d = company(warnings=["the last two shareholding patterns do not agree"]); screener.fill_missing(d, sc)
-ok("Screener does not overrule a doubt", "paid_up_capital_cr" not in d, d)
-d = company(symbol="BBB", revenue_history={"2025": 300}); ok("another company is refused", not screener.fill_missing(d, sc) and d["revenue_history"] == {"2025": 300}, d)
-f = screener.bse_figures("543926", {**sc, "slug": "543926"}, 50)
-ok("BSE figures", f["shares"] == 12500000 and f["holders"] == 700 and f["revenue"] == {"2020": 5, "2024": 80, "2025": 90} and f["source"] == "Screener.in", f)
-ok("BSE: other company refused", screener.bse_figures("543927", {**sc, "slug": "543926"}, 50) is None)
+# Gaps filled from Screener when a page is opened (site/company.js).
+js = """
+import { gaps, filled, bseFigures } from "./site/company.js";
+const s = { found: true, revenue: { 2020: 5, 2024: 80, 2025: 90, 2026: 100 }, ebitda: { 2024: 7 }, pat: {}, networth: { 2024: 40, 2026: 99 }, capital: 12.5, promoter: 55.1, holders: 700, face: 10, date: "2026-12-23" };
+const c = (x) => ({ symbol: "A", fy: 2026, revenue_history: { 2025: 90.2 }, ebitda_history: {}, pat_history: {}, net_worth_history: {}, filings: { 2026: {} }, ...x });
+const a = filled(c(), s), b = filled(c({ warnings: ["the last two shareholding patterns do not agree"] }), s);
+console.log(JSON.stringify({
+  "only gaps of the last 3 years": JSON.stringify(a.revenue_history) === '{"2024":80,"2025":90.2}' && JSON.stringify(a.net_worth_history) === '{"2024":40}' && a.paid_up_capital_cr === 12.5 && a.public_shareholders === undefined,
+  "named as the source": a.warnings.at(-1).startsWith("from Screener.in"),
+  "a doubt is not overruled": b.paid_up_capital_cr === undefined,
+  "another company is refused": filled(c({ revenue_history: { 2025: 300 } }), s) === null,
+  "nothing found": filled(c(), { found: false }) === null && filled(c(), null) === null && bseFigures(null, 5) === null,
+  "BSE figures": bseFigures(s, 50).shares === 12500000 && bseFigures(s, 50).holders === 700 && bseFigures(s, 50).revenue[2026] === undefined,
+  "BSE: rounded capital near a market cap limit": bseFigures({ ...s, capital: 11 }, 90).shares === undefined,
+  "BSE: holders just above a limit": bseFigures({ ...s, holders: 1010 }, 50).holders === undefined,
+}));"""
+for name, good in json.loads(subprocess.run(["node", "--input-type=module", "-e", js], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True).stdout).items():
+    ok(f"Screener: {name}", good)
 
 print(f"{sum(checks)} of {len(checks)} passed")
 sys.exit(not all(checks))

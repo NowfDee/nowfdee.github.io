@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { esc, fmt, mark, routeView, differences, history, inWords, verdictText, check, verdict, longDate, ROUTES } from "./render.js";
+import { companyBody, gaps } from "./company.js";
 import { listing, watched, since, given, ruleData } from "./bse-check.js";
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, ".."), dist = join(root, "dist");
@@ -12,12 +13,14 @@ const facts = JSON.parse(readFileSync(join(root, "build", "facts.json"), "utf8")
 const SITE = (process.env.BASE_URL || "https://smemigration.github.io/").replace(/\/*$/, "/"); // may end in a sub-folder
 const address = (path) => SITE + path.replace(/index\.html$/, "").split("/").map(encodeURIComponent).join("/");
 const NAME = "SME Migration";
+// The small server that fetches missing figures when a company is opened (server/). Empty = switched off.
+const API = process.env.API_URL ?? JSON.parse(readFileSync(join(here, "api.json"), "utf8")).url;
 const list = Object.values(facts.nse), until = list[0].data_until;
 if (list.length < 300) throw new Error(`Only ${list.length} companies: refusing to publish`);
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
-const FILES = ["style.css", "app.js", "render.js", "rules.js", "bse-check.js"];
+const FILES = ["style.css", "app.js", "render.js", "rules.js", "bse-check.js", "company.js", "fill.js"];
 const version = createHash("sha256").update(FILES.map((f) => readFileSync(join(here, f))).join("")).digest("hex").slice(0, 8);
 mkdirSync(join(dist, "a", version), { recursive: true });
 for (const f of FILES) copyFileSync(join(here, f), join(dist, "a", version, f)); // new folder per change: no stale cache
@@ -31,7 +34,7 @@ function page(path, { title, description, body, scripts = "", noindex }) {
   const nav = [["", "Companies"], ["bse-check/", "BSE SME"], ["compare/", "NSE vs BSE"], ["rules/", "Rules"]]
     .map(([to, text]) => `<a href="${up}${to}"${path === `${to}index.html` ? ' aria-current="page"' : ""}>${text}</a>`).join("");
   const html = `<!DOCTYPE html>
-<html lang="en-IN" data-base="${up}" data-until="${until}">
+<html lang="en-IN" data-base="${up}" data-until="${until}"${API ? ` data-api="${esc(API)}"` : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -73,29 +76,14 @@ const answers = new Map();
 for (const d of list) {
   const own = verdict("NSE>NSE", check("NSE>NSE", d)), direct = verdict("NSE>BSE", check("NSE>BSE", d));
   answers.set(d.symbol, { own, direct });
-  const lastOf = (h) => { const y = Object.keys(h || {}).sort().at(-1); return y ? [h[y], y] : [null, ""]; };
-  const [rev, ry] = lastOf(d.revenue_history), [eb, ey] = lastOf(d.ebitda_history), [nw, ny] = lastOf(d.net_worth_history);
-  const box = (name, v, unit) => `<div><dt>${name}</dt><dd>${v === null || v === undefined ? ((d.warnings || []).length ? "Not certain" : "Not found") : fmt(v, unit)}</dd></div>`;
-  const tab = (id, title, v, on) => `<button role="tab" type="button" id="t-${id}" data-route="${id}" aria-controls="p-${id}" aria-selected="${on}" tabindex="${on ? 0 : -1}">Move to<b>${title}</b>${verdictText(v)}</button>`;
   const short = (v) => v.kind === "FAIL" ? `${v.failed.length} failed` : `none failed, ${v.open.length} to check`;
-  const notes = (d.warnings || []).map((w) => `<li>${esc(w[0].toUpperCase() + w.slice(1))}.</li>`).join("");
   page(`company/${d.symbol}/index.html`, {
     title: `${d.name} (${d.symbol}): can it move to the main board?`,
     description: `${d.name}, NSE SME. NSE main board: ${short(own)}. BSE main board: ${short(direct)}. Every migration rule listed, and checked where published figures exist.`,
-    body: `<h1>${esc(d.name)}</h1>
-<p class="where">Listed on NSE SME, symbol ${esc(d.symbol)}${d.first_trade_date ? `, since ${longDate(d.first_trade_date)} (${fmt(d.listed_years, "yrs")})` : ""}${/^S[TZ]$/.test(d.series) ? `. Now in the trade-to-trade series (${d.series})` : ""}</p>
-<dl class="facts">${box("Market cap", d.market_cap_cr, "Cr")}${box(`Revenue${ry ? `, FY ${ry}` : ""}`, rev, "Cr")}${box(`EBITDA${ey ? `, FY ${ey}` : ""}`, eb, "Cr")}${box(`Net worth${ny ? `, FY ${ny}` : ""}`, nw, "Cr")}${box("Paid-up capital", d.paid_up_capital_cr, "Cr")}${box("Promoter holding", d.promoter_holding_pct, "%")}${box("Public shareholders", d.public_shareholders, "#")}${box("Last price", d.last_close, "Rs")}</dl>
-${notes ? `<div class="notes"><p>Please note:</p><ul>${notes}</ul></div>` : ""}
-<div class="routes" role="tablist" aria-label="Where to move">${tab("nse", "NSE main board", own, true)}${tab("bse", "BSE main board", direct, false)}</div>
-<div class="panel" id="p-nse" role="tabpanel" aria-labelledby="t-nse">${routeView("NSE>NSE", d)}</div>
-<div class="panel" id="p-bse" role="tabpanel" aria-labelledby="t-bse" hidden>${routeView("NSE>BSE", d)}</div>
-<h2 id="compare">NSE or BSE: where the rules differ</h2>
-<p class="small">Paid-up capital of ₹10 Cr, 3 years of listing and 20% promoter holding are the same everywhere.</p>
-${differences(["NSE>NSE", "NSE>BSE"], d)}
-<h2 id="history">Financial history</h2>
-<p>${esc(inWords(d))}</p>
-${history(d)}${d.holding_date ? `<p class="small">Shareholding pattern of ${longDate(d.holding_date)}: ${fmt(d.shares_outstanding, "#")} shares after any later bonus or split.</p>` : ""}`,
+    body: companyBody(d),
+    ...(API && gaps(d).length && { scripts: `<script type="module" src="{a}fill.js"></script>` }),
   });
+  if (API && gaps(d).length) writeFileSync(join(dist, "company", d.symbol, "data.json"), JSON.stringify(d));
 }
 
 // ── Home: every NSE SME company, closest to qualifying first ────────────────
