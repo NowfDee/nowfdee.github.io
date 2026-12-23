@@ -1,0 +1,22 @@
+{
+"AILIMITED": [{"ex": "2026-08-24", "factor": 2.0, "text": "BONUS 1:1"}],
+"AISL": [{"ex": "2026-10-09", "factor": 2.0, "text": "BONUS 1:1"}],
+"ANLON": [{"ex": "2026-11-02", "factor": 1.4, "text": "BONUS 2:5"}],
+"ARIHANTACA": [{"ex": "2026-10-01", "factor": 2.0, "text": "BONUS 1:1"}],
+"CHAVDA": [{"ex": "2026-09-24", "factor": 2.0, "text": "BONUS 1:1"}],
+"CKKRETAIL": [{"ex": "2026-12-08", "factor": 6.0, "text": "BONUS 5:1"}],
+"DHARIWAL": [{"ex": "2026-02-06", "factor": 5.0, "text": "FACE VALUE SPLIT (SUB-DIVISION) - FROM RS 10/- PER SHARE TO RS 2/- PER SHARE"}],
+"DIVINEHIRA": [{"ex": "2026-07-02", "factor": 3.0, "text": "BONUS 2:1"}],
+"FOCE": [{"ex": "2026-03-02", "factor": 2.4, "text": "BONUS 7:5"}],
+"IDEALTECHO": [{"ex": "2026-09-11", "factor": 2.0, "text": "BONUS 1:1"}],
+"INM": [{"ex": "2025-12-05", "factor": 2.0, "text": "BONUS 1:1"}],
+"OLIL": [{"ex": "2026-10-15", "factor": 1.5, "text": "BONUS 1:2"}],
+"ORIANA": [{"ex": "2026-09-18", "factor": 5.0, "text": "FACE VALUE SPLIT (SUB-DIVISION) - FROM RS 10/- PER SHARE TO RS 2/- PER SHARE"}],
+"PSRAJ": [{"ex": "2026-07-24", "factor": 5.0, "text": "FACE VALUE SPLIT (SUB-DIVISION) - FROM RS10/- PER SHARE TO RS 2/- PER SHARE"}],
+"SAHANA": [{"ex": "2026-07-31", "factor": 1.2, "text": "BONUS 1:5"}],
+"SHETHJI": [{"ex": "2026-12-14", "factor": 2.0, "text": "BONUS 1:1"}],
+"USHAFIN": [{"ex": "2026-12-11", "factor": 2.0, "text": "BONUS 1:1"}],
+"UTSSAV": [{"ex": "2026-12-16", "factor": 2.0, "text": "BONUS 1:1"}],
+"VIVIANA": [{"ex": "2025-11-19", "factor": 1.6, "text": "BONUS 3:5"}],
+"VMARCIND": [{"ex": "2026-07-07", "factor": 6.0, "text": "BONUS 5:1"}]
+}
