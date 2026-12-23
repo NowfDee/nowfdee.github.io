@@ -108,7 +108,7 @@ function fit(panel, route, a, d) {
   for (const id of byFigure[route]) {
     const rule = $(`[data-rule="${id}"]`, panel);
     for (const r of $$(".res.manual", rule)) r.textContent = "Figure missing";
-    for (const t of $$(".sub .rule", rule)) if (t.textContent.startsWith("Fewer than 3")) t.textContent = "All 3 years are needed";
+    for (const t of $$(".sub .rule", rule)) if (t.textContent.startsWith("Fewer than 3")) t.firstChild.textContent = "All 3 years are needed";
   }
   if (asksAverage() && d.avg_mcap_3m_cr) { // not worked out from prices, as the rule's own text says
     const size = $$("[data-rule]", panel).find((b) => /market cap/i.test($("summary", b).textContent));

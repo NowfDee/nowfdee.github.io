@@ -44,7 +44,8 @@ def main():
     cases = synthetic(5000)
     facts = ROOT / "build" / "facts.json"
     real = list(json.loads(facts.read_text("utf-8"))["nse"].values()) if facts.exists() else []
-    cases += real
+    # The desktop app knows no "fy": it uses the newest years it has. tests/test_figures.py checks the website's stricter way.
+    cases += [{k: v for k, v in d.items() if k != "fy"} for d in real]
     web = json.loads(subprocess.run(["node", str(ROOT / "tests" / "run_rules.mjs")], input=json.dumps(cases), capture_output=True,
                                     text=True, encoding="utf-8", check=True).stdout)
     compared, wrong = 0, []

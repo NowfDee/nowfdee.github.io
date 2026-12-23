@@ -189,12 +189,15 @@ def actions():
     out = {}
     for r in rows:
         ex, f = parse_day(r.get("exDate") or ""), action_factor(r.get("subject") or "")
-        if ex and f:
-            item = {"ex": ex.date().isoformat(), "factor": round(f, 6), "text": r["subject"].strip()}
+        rights = re.search(r"RIGHTS\D*?(\d+)\s*:\s*(\d+)", (r.get("subject") or "").upper())
+        if ex and (f or rights):
+            item = {"ex": ex.date().isoformat(), "factor": round(f or 1, 6), "text": r["subject"].strip()}
+            if rights and int(rights.group(2)):  # new shares are bought, so the price is not corrected; the count may grow
+                item["rights"] = round((int(rights.group(1)) + int(rights.group(2))) / int(rights.group(2)), 6)
             if item not in out.setdefault(r["symbol"], []):
                 out[r["symbol"]].append(item)
     save("actions.json", out)
-    log("bonus and split events:", sum(map(len, out.values())))
+    log("bonus, split and rights events:", sum(map(len, out.values())))
 
 
 # ── Filings ─────────────────────────────────────────────────────────────────

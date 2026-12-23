@@ -51,6 +51,21 @@ export function last3(hist) {
     .filter((y) => hist[y] !== null && hist[y] !== undefined).map((y) => [y, hist[y]]);
 }
 
+// Rules about "the last financial year" must not fall back to an older year when the newest results are missing.
+function lastYear(hist, d) {
+  const [newest] = last3(hist);
+  if (d.fy) return [String(d.fy), newest && newest[0] === String(d.fy) ? newest[1] : null];
+  return newest || ["", null];
+}
+
+// "The last three years" are d.fy and the two before it. A missing one stays missing.
+const YEARLY = ["revenue_history", "ebitda_history", "pat_history", "net_worth_history", "tangible_assets_history", "monetary_pct_history"];
+function threeYearWindow(d) {
+  if (!d.fy) return d;
+  const inside = ([y]) => Number(y) > d.fy - 3 && Number(y) <= d.fy;
+  return { ...d, ...Object.fromEntries(YEARLY.map((k) => [k, Object.fromEntries(Object.entries(d[k] || {}).filter(inside))])) };
+}
+
 const PRICE = "Worked out from the exchange's daily closing prices.";
 const HOLDERS = "Public shareholders only; promoters are not counted.";
 const threeYears = (iso) => `${Number(iso.slice(0, 4)) + 3}${iso.slice(4)}`.replace("-02-29", "-02-28");
@@ -70,9 +85,9 @@ function nseOwn(d) {
   R("nse_2", "Average market capitalisation (3 months)", 100, "Cr",
     "Average of weekly high and low closing prices for 3 months before application × shares.",
     d.avg_mcap_3m_nse_cr, { source: PRICE });
-  const rev = last3(d.revenue_history);
-  R("nse_3", rev.length ? `Revenue from operations (FY ${rev[0][0]})` : "Revenue from operations (last FY)", 100, "Cr",
-    "Greater than ₹100 Cr in the last financial year.", rev.length ? rev[0][1] : null, { mode: "gt" });
+  const rev = lastYear(d.revenue_history, d);
+  R("nse_3", rev[0] ? `Revenue from operations (FY ${rev[0]})` : "Revenue from operations (last FY)", 100, "Cr",
+    "Greater than ₹100 Cr in the last financial year.", rev[1], { mode: "gt" });
   const p = manual(res, "nse_4", "Operating profit (EBITDA)", "Positive in at least 2 of the last 3 financial years.");
   const eb = last3(d.ebitda_history);
   const st = eb.map(([y, v]) => R(`nse_4_${y}`, `EBITDA FY ${y}`, 0, "Cr", "Positive", v, { mode: "gt", parent: "nse_4" }).status);
@@ -84,8 +99,8 @@ function nseOwn(d) {
   R("nse_5", "Listed on SME platform", 3, "yrs", "At least 3 years.", d.listed_years, { source: since(d) });
   R("nse_6", "Public shareholders", 500, "#", "At least 500 on the date of application.", d.public_shareholders, { source: HOLDERS });
   R("nse_7", "Promoter and promoter group holding", 20, "%", "At least 20% at the time of application.", d.promoter_holding_pct);
-  const nw = last3(d.net_worth_history);
-  R("nse_8", nw.length ? `Net worth (FY ${nw[0][0]})` : "Net worth", 75, "Cr", "At least ₹75 Cr.", nw.length ? nw[0][1] : null);
+  const nw = lastYear(d.net_worth_history, d);
+  R("nse_8", nw[0] ? `Net worth (FY ${nw[0]})` : "Net worth", 75, "Cr", "At least ₹75 Cr.", nw[1]);
   for (const [id, title, note] of [
     ["nse_9", "Promoter holding vs listing day", "Promoters still hold at least 50% of the shares they held on the date of listing."],
     ["nse_10", "No IBC / NCLT proceedings", "No IBC proceedings admitted against the company or promoting company; no winding-up petition admitted by NCLT."],
@@ -112,12 +127,12 @@ function nseOther(d) {
   const rows = last3(d.ebitda_history).map(([y, v]) =>
     R(`nso_3_${y}`, `EBITDA FY ${y}`, 0, "Cr", "Positive", v, { mode: "gt", parent: "nso_3" }));
   p.status = rows.length === 3 ? all(rows) : rows.some((r) => r.status === "FAIL") ? "FAIL" : "MANUAL";
-  const pat = last3(d.pat_history);
-  R("nso_4", pat.length ? `Profit after tax (FY ${pat[0][0]})` : "Profit after tax (last FY)", 0, "Cr",
-    "Positive in the financial year immediately before the application.", pat.length ? pat[0][1] : null, { mode: "gt" });
-  const nw = last3(d.net_worth_history);
-  R("nso_5", nw.length ? `Net worth (FY ${nw[0][0]})` : "Net worth", 75, "Cr", "At least ₹75 Cr (as defined in SEBI ICDR).",
-    nw.length ? nw[0][1] : null);
+  const pat = lastYear(d.pat_history, d);
+  R("nso_4", pat[0] ? `Profit after tax (FY ${pat[0]})` : "Profit after tax (last FY)", 0, "Cr",
+    "Positive in the financial year immediately before the application.", pat[1], { mode: "gt" });
+  const nw = lastYear(d.net_worth_history, d);
+  R("nso_5", nw[0] ? `Net worth (FY ${nw[0]})` : "Net worth", 75, "Cr", "At least ₹75 Cr (as defined in SEBI ICDR).",
+    nw[1]);
   R("nso_6", "Listed on SME platform", 3, "yrs", "At least 3 years on the SME platform.", d.listed_years, { source: since(d) });
   R("nso_7", "Public shareholders", 1000, "#", "At least 1,000 on the last day of the quarter before the application.",
     d.public_shareholders, { source: HOLDERS });
@@ -141,17 +156,17 @@ function bseOwn(d) {
   R("bsd_1", "Paid-up capital", 10, "Cr", "At least ₹10 Cr.", d.paid_up_capital_cr);
   R("bsd_2", "Average market capitalisation (3 months)", 100, "Cr", "Average of at least ₹100 Cr over the preceding 3 months.",
     d.avg_mcap_3m_cr, { source: PRICE });
-  const rev = last3(d.revenue_history);
-  R("bsd_3", rev.length ? `Revenue from operations (FY ${rev[0][0]})` : "Revenue from operations (last FY)", 100, "Cr",
-    "At least ₹100 Cr in the immediately preceding financial year.", rev.length ? rev[0][1] : null);
+  const rev = lastYear(d.revenue_history, d);
+  R("bsd_3", rev[0] ? `Revenue from operations (FY ${rev[0]})` : "Revenue from operations (last FY)", 100, "Cr",
+    "At least ₹100 Cr in the immediately preceding financial year.", rev[1]);
   const p = manual(res, "bsd_4", "Operating profit (EBITDA)", "At least ₹1 Cr in each of the preceding 3 full financial years.");
   const eb = last3(d.ebitda_history);
   const rows = eb.map(([y, v]) => R(`bsd_4_${y}`, `EBITDA FY ${y}`, 1, "Cr", "At least ₹1 Cr.", v, { parent: "bsd_4" }));
   if (eb.length < 3) rows.push(manual(res, "bsd_4_missing", "Fewer than 3 years of EBITDA found", "Check yourself.", "bsd_4"));
   p.status = all(rows);
-  const nw = last3(d.net_worth_history);
-  R("bsd_5", nw.length ? `Net worth (FY ${nw[0][0]})` : "Net worth (last FY)", 75, "Cr",
-    "At least ₹75 Cr in the immediately preceding financial year.", nw.length ? nw[0][1] : null);
+  const nw = lastYear(d.net_worth_history, d);
+  R("bsd_5", nw[0] ? `Net worth (FY ${nw[0]})` : "Net worth (last FY)", 75, "Cr",
+    "At least ₹75 Cr in the immediately preceding financial year.", nw[1]);
   R("bsd_6", "Listing track record", 3, "yrs", "Listed for at least 3 years.", d.listed_years, { source: since(d) });
   R("bsd_7", "Public shareholders", 500, "#", "At least 500 in the latest shareholding pattern.", d.public_shareholders, { source: HOLDERS });
   R("bsd_8", "Promoter holding", 20, "%", "At least 20% at application (promoter group can cover a shortfall). The result covers the 20% only: check yourself that all promoter shares are in demat form. " +
@@ -262,7 +277,7 @@ function bseDirect(d) {
 }
 
 const CHECKS = { "NSE>NSE": nseOwn, "BSE>NSE": nseOther, "BSE>BSE": bseOwn, "NSE>BSE": bseDirect };
-export const check = (route, data) => CHECKS[route](data);
+export const check = (route, data) => CHECKS[route](threeYearWindow(data));
 
 // ── Order on the page: rule number and group ────────────────────────────────
 

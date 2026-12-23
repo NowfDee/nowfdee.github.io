@@ -55,7 +55,7 @@ def adjust(rows, events, held_on):
     """
     warnings, later = [], 1.0
     rows = dict(rows)
-    for ev in sorted(events, key=lambda e: e["ex"]):
+    for ev in sorted((e for e in events if e["factor"] != 1), key=lambda e: e["ex"]):
         ex, f = date.fromisoformat(ev["ex"]), ev["factor"]
         before = [d for d in rows if d < ex]
         after = [d for d in rows if d >= ex]
@@ -132,54 +132,128 @@ def unit_scale(value, expected):
     return None
 
 
+def one_year(f, year, capital, later):
+    """One filing in rupees, with its equity capital and net worth. `later` is the next year's filing of the same type."""
+    notes = []
+    cap, paid = f.get("share_capital") or f.get("paid_up") or None, f.get("paid_up") or None
+    if later and later["year"] != year + 1:
+        later = None
+    k, only_capital = unit_scale(cap, capital), None
+    if cap and later and later.get("total"):
+        # The same digits as next year's capital but with zeros too many or too few: a typing mistake.
+        for n in range(-7, 8):
+            if n and abs(cap * 10.0 ** n / later["total"] - 1) < 0.005:
+                only_capital = 10.0 ** n
+    if (k != 1 or only_capital) and later and later.get("revenue") and f.get("revenue"):
+        # Is the whole filing in another unit, or only the capital mistyped? The next year's sales tell.
+        def away(m):
+            return abs(math.log10(f["revenue"] * m / later["revenue"]))
+        whole = only_capital or k
+        if whole and away(whole) < away(1) and away(whole) <= 1:
+            k, only_capital = whole, None
+        elif away(1) <= 1:
+            k = 1
+            cap = cap * only_capital if only_capital else None
+            paid = paid * only_capital if only_capital and paid else None
+    if k is None:
+        return {"year": year, "bad": True, "notes": [f"FY {year}: the amounts in the filing do not fit the company's share capital, "
+                                                     "so they are not used"]}
+    if k != 1:
+        notes.append(f"FY {year}: the filing was typed in another unit (lakhs, for example) and has been converted to rupees")
+    g = {n: v * k for n, v in f.items() if isinstance(v, float) and n not in ("face", "share_capital", "paid_up")}
+    g.update(year=year, notes=notes, total=cap * k if cap else None, paid=paid * k if paid else None, other=0)
+    if all(n in g for n in ("revenue", "expenses", "pbt")):
+        gap = g["revenue"] + g.get("other_income", 0) - g["expenses"] - g["pbt"]
+        if abs(gap) > max(0.02 * abs(g["revenue"]), 0.5 * CR):
+            notes.append(f"FY {year}: sales, costs and profit in the filing do not add up, so sales and operating profit are not used")
+            g["skip_sales"] = True
+    if f.get("repeat"):
+        notes.append(f"FY {year}: the filing shows the same figures for the full year and for its last part, so sales and operating "
+                     "profit are not used")
+        g["skip_sales"] = True
+
+    # Equity shares only. Share capital above today's equity capital holds preference shares.
+    total, paid = g["total"], g["paid"]
+    if total:
+        equity = total
+        if capital and total > capital * 1.02 or not capital:
+            if paid and 0.2 <= paid / total < 1 and (not capital or paid <= capital * 1.05):
+                equity = paid
+            elif capital:
+                equity = capital
+        elif paid and paid < 0.995 * total and later and later["other"] and abs(paid / later["equity"] - 1) < 0.005:
+            equity = paid
+        g["equity"], g["other"] = equity, total - equity if total - equity > 0.005 * CR else 0
+        if "reserves" in g:
+            g["worth"] = equity + g["reserves"]
+        else:
+            worked = work_back(g, later)
+            noted = equity + g["reserves_note"] if g.get("reserves_note") else None  # zero means "not filled in"
+            # Some companies typed the year before into this note, so it counts only when next year's accounts agree.
+            if worked and noted:
+                if abs(noted / worked - 1) <= 0.1:
+                    g["worth"] = noted
+            elif worked and worked > 5 * CR:  # far from BSE's limit of 1 crore
+                g["worked_back"] = worked
+    return g
+
+
+def work_back(g, later):
+    """Net worth without a balance sheet: next year's closing figure, less that year's profit and new share money."""
+    if not later or not later.get("equity") or "worth" not in later or "assets" not in later:
+        return None
+    profit, money = later.get("tci", later.get("pat_owners")), later.get("issued", 0)
+    rise = later["equity"] - g["equity"]
+    same = abs(rise) < 0.005 * later["equity"]
+    # Tested on FY 2025, where the answer is known: reliable only in these two cases.
+    if profit is None or not (same and money < 0.005 * later["worth"] or rise > 0 and not same and money > 1.1 * rise):
+        return None
+    return later["worth"] - profit - money + abs(later.get("dividend", 0))
+
+
 def finances(years, capital):
     """Yearly figures. Consolidated results are used where the company files them, else standalone."""
     out = {k: {} for k in ("revenue_history", "ebitda_history", "pat_history", "pat_owners_history", "net_worth_history",
                            "paid_up_capital_history", "tangible_assets_history", "monetary_pct_history")}
-    used, warnings = {}, []
-    later = None  # the year after the one being read
-    for end in sorted(years, reverse=True):
-        y = end[:4]
-        kind = "consolidated" if "consolidated" in years[end] else "standalone"
-        f = years[end][kind]
-        cap = f.get("share_capital") or f.get("paid_up") or None
-        k = unit_scale(cap, capital)
-        if k != 1 and later and later.get("revenue") and f.get("revenue"):
-            # Is the whole filing in another unit, or only the capital mistyped? The next year's sales tell.
-            fits = [c for c in (1, k) if c and 0.1 <= f["revenue"] * c / later["revenue"] <= 10]
-            if fits == [1]:
-                k, cap = 1, None
-        # Many filings put preference shares into share capital. The rules are about equity shares.
-        equity = f.get("paid_up") or cap
-        if cap and not 0.2 <= equity / cap <= 1:
-            equity = cap
-        if k is None:
-            warnings.append(f"FY {y}: the amounts in the filing do not fit the company's share capital, so they are not used")
+    chosen, used, warnings = {}, {}, []
+    for kind in ("standalone", "consolidated"):
+        later = None
+        for end in sorted(years, reverse=True):
+            if kind in years[end]:
+                g = one_year(years[end][kind], int(end[:4]), capital, later)
+                chosen[end] = (kind, g)  # consolidated is read last and wins
+                later = None if g.get("bad") else g
+    for end in sorted(chosen):
+        (kind, g), y, f = chosen[end], end[:4], years[end][chosen[end][0]]
+        warnings += g["notes"]
+        if g.get("bad"):
             continue
-        g = {n: v * k for n, v in f.items() if isinstance(v, float) and n != "face"}
-        if k != 1:
-            warnings.append(f"FY {y}: the filing was typed in another unit (lakhs, for example) and has been converted to rupees")
-        if "revenue" in g:
+        before = next((v[1] for e, v in chosen.items() if e[:4] == str(int(y) - 1)), {})
+        if g.get("revenue") and g["revenue"] == before.get("revenue") and g.get("pbt") == before.get("pbt"):
+            warnings.append(f"FY {y}: the filing repeats last year's sales and profit, so sales and operating profit are not used")
+            g["skip_sales"] = True
+        if "revenue" in g and not g.get("skip_sales"):
             out["revenue_history"][y] = g["revenue"] / CR
+        if "pbt" in g and not g.get("skip_sales"):
+            ebitda = g["pbt"] + g.get("finance", 0) + g.get("depreciation", 0) - g.get("other_income", 0)
+            out["ebitda_history"][y] = ebitda / CR
         if "pat" in g:
             out["pat_history"][y] = g["pat"] / CR
             out["pat_owners_history"][y] = g.get("pat_owners", g["pat"]) / CR
-        if "pbt" in g:
-            ebitda = g["pbt"] + g.get("finance", 0) + g.get("depreciation", 0) - g.get("other_income", 0)
-            out["ebitda_history"][y] = ebitda / CR
-        if cap is not None:
-            total, equity = cap * k, equity * k
-            if capital and equity > capital * 1.05:
-                equity = capital  # more than all equity shares of today: the rest is preference capital
-            other = total - equity if total - equity > 0.005 * CR else 0
-            out["paid_up_capital_history"][y] = equity / CR
-        reserves = g.get("reserves", g.get("reserves_note") or None)  # a zero in the note means "not filled in"
-        if cap is not None and reserves is not None:
-            worth, g["equity"] = equity + reserves, equity
-            g["worth"] = worth
-            if other and (worth >= 75 * CR) != (worth + other >= 75 * CR):
-                warnings.append(f"FY {y}: net worth is ₹{worth / CR:,.2f} Cr without and ₹{(worth + other) / CR:,.2f} Cr with preference "
-                                f"shares, and the limit lies between. Please ask the exchange which one it takes")
+        if g.get("equity"):
+            out["paid_up_capital_history"][y] = g["equity"] / CR
+        if "worth" in g:
+            worth, unclear = g["worth"], None
+            if end == max(chosen):  # the 75 crore limit looks at the last year only
+                if g["other"] and (worth >= 75 * CR) != (worth + g["other"] >= 75 * CR):
+                    unclear = (worth + g["other"], "with preference shares")
+                elif "reserves" in g and g.get("reserves_note"):
+                    note = g["equity"] + g["reserves_note"]
+                    if (worth >= 75 * CR) != (note >= 75 * CR):
+                        unclear = (note, "with the reserves given in the notes, which leave out revaluation")
+            if unclear:
+                warnings.append(f"FY {y}: net worth is ₹{worth / CR:,.2f} Cr by the balance sheet and ₹{unclear[0] / CR:,.2f} Cr {unclear[1]}. "
+                                "The ₹75 Cr limit lies between, so this is left for you to check")
             else:
                 out["net_worth_history"][y] = worth / CR
             if "assets" in g:  # only with a balance sheet: unknown intangibles are never taken as zero
@@ -188,32 +262,27 @@ def finances(years, capital):
                 if real > 0 and "cash" in g:
                     money = g["cash"] + g.get("bank", 0) + g.get("inv_long", 0) + g.get("inv_short", 0)
                     out["monetary_pct_history"][y] = money / real * 100
+        elif "worked_back" in g:
+            out["net_worth_history"][y] = g["worked_back"] / CR
         used[y] = {"end": end, "kind": kind, "filed": f.get("filed"), "page": f.get("page") or f.get("read"),
-                   "preference": round(other / CR, 4) if cap is not None else 0,
-                   "derived": False,
+                   "preference": round(g["other"] / CR, 4), "derived": "worked_back" in g,
+                   "capital": [round(v / CR, 4) for v in (g["total"], g["paid"]) if v],
                    "parts": {n: round(g[n] / CR, 4) for n in ("pbt", "finance", "depreciation", "other_income") if n in g}}
-        if "worth" not in g and later and later["year"] == int(y) + 1 and "worth" in later and "assets" in later and "pat_owners" in later:
-            # No balance sheet in the older files: go back from the next year's closing figure.
-            worth = later["worth"] - later["pat_owners"] - later.get("issued", 0) + abs(later.get("dividend", 0))
-            same = cap and abs(equity - later["equity"]) < 0.005 * later["equity"]
-            if worth > 3 * CR and (same or later.get("issued", 0) > 0):  # new shares but no money reported: unknown  # far enough from BSE's limit of 1 crore
-                out["net_worth_history"][y] = worth / CR
-                used[y]["derived"] = True
-        later = {**g, "year": int(y)}
-    out = {k: dict(sorted(v.items())) for k, v in out.items()}
-    out["filings"] = dict(sorted(used.items()))
-    # A figure 10 times bigger or smaller than the year before is far more often a typing mistake
-    # in the filing than a real change, so it is not used for a pass or fail.
-    rev = out["revenue_history"]
-    for a, b in zip(sorted(rev), sorted(rev)[1:]):
-        if rev[a] and rev[b] and max(rev[a], rev[b]) > 5 and not 0.1 <= rev[b] / rev[a] <= 10:
-            odd = b if b == max(rev) or not 0.1 <= rev[max(rev)] / rev[b] <= 10 else a
-            warnings.append(f"FY {odd}: the filing gives revenue of ₹{rev[odd]:,.2f} Cr, more than 10 times away from "
-                            f"the next year on record. It is not used here; please check the annual report")
-            rev[odd] = None
-            break
-    out["revenue_history"] = {y: v for y, v in rev.items() if v is not None}
+    out["filings"] = used
     return out, warnings
+
+
+def last_year(today, filed):
+    """The financial year the rules call "last": results are due 60 days after 31 March, or earlier once filed."""
+    closed = today.year if today >= date(today.year, 3, 31) else today.year - 1
+    due = closed if today >= date(closed, 6, 15) else closed - 1
+    return max([due, *(int(y) for y in filed)])
+
+
+def last_pattern(today):
+    """The half-year end whose shareholding pattern must have been filed by now (within 21 days)."""
+    ends = [date(y, m, d) for y in (today.year - 1, today.year) for m, d in ((3, 31), (9, 30))]
+    return max(e for e in ends if e + timedelta(30) <= today)
 
 
 def commas(n):
@@ -271,28 +340,42 @@ def nse_companies():
         money, notes = finances(latest, capital)
         d.update(money)
         warnings += notes
+        d["fy"] = last_year(today, d["filings"])
+        if d["filings"] and str(d["fy"]) not in d["filings"]:
+            warnings.append(f"no usable yearly results for FY {d['fy']} were found on NSE, so rules about that year are left for you to check")
+        if held_on and held_on < last_pattern(today):
+            warnings.append(f"the newest shareholding pattern that can be read is of {plain_day(h['date'])}. A later one may exist as a PDF only")
         if capital:
             d["paid_up_capital_cr"] = capital / CR
-            filed = d["paid_up_capital_history"]
-            last = filed[max(filed)] if filed else None
+            filed = d["filings"][max(d["filings"])]["capital"] if d["filings"] else []
             # Bonus shares raise the capital, a split does not; rights issues can triple it. Beyond that, say so.
-            grown = max((e["factor"] for e in events.get(sym, []) if e["ex"] > max(filed) + "-03-31"), default=1) if filed else 1
-            if last and all(not 0.7 < capital / CR / (last * g) < 3.2 for g in (1, grown)):
-                warnings.append(f"the shareholding pattern shows equity capital of ₹{capital / CR:,.2f} Cr, but the results of FY "
-                                f"{max(filed)} show share capital of ₹{last:,.2f} Cr. Market capitalisation uses the shareholding pattern")
+            since = f"{max(d['filings'])}-03-31" if filed else ""
+            grown = math.prod(e["factor"] for e in events.get(sym, []) if since and e["ex"] > since)
+            if filed and all(not 0.3 < capital / CR / (x * g) < 3.2 for g in (1, grown) for x in filed):
+                warnings.append(f"the shareholding pattern shows equity capital of ₹{capital / CR:,.2f} Cr, but the last yearly results show "
+                                f"₹{filed[0]:,.2f} Cr. Market capitalisation uses the shareholding pattern")
+
+        def doubt(ratio, reason):
+            """The share count may really be `ratio` times as large: drop every figure whose result would change."""
+            left = [k for k, limit, r in (("paid_up_capital_cr", 10, ratio), ("avg_mcap_3m_nse_cr", 100, ratio), ("avg_mcap_3m_cr", 100, ratio),
+                                          ("avg_mcap_6m_cr", 1000, ratio), ("liq_pct_shares", 5, 1 / ratio))
+                    if d.get(k) is not None and (d[k] >= limit) != (d[k] * r >= limit)]
+            for k in left:
+                del d[k]
+            warnings.append(reason + (". Where this could change a result, the rule is left for you to check" if left else ""))
+
         before = (h or {}).get("previous")
         if before:
             grown = math.prod(e["factor"] for e in events.get(sym, []) if before["date"] < e["ex"] <= h["date"])
             ratio = before["shares"] * grown / h["shares"]
-            if ratio > 1.01:  # shares rarely disappear, so one of the two patterns is probably wrong
-                left = []
-                for k, limit, r in (("paid_up_capital_cr", 10, ratio), ("avg_mcap_3m_nse_cr", 100, ratio), ("avg_mcap_3m_cr", 100, ratio),
-                                    ("avg_mcap_6m_cr", 1000, ratio), ("liq_pct_shares", 5, 1 / ratio)):
-                    if d.get(k) is not None and (d[k] >= limit) != (d[k] * r >= limit):
-                        left.append(d.pop(k))
-                warnings.append(f"the last two shareholding patterns do not agree: {commas(h['shares'] * ratio)} shares on {plain_day(before['date'])}, "
-                                f"{commas(h['shares'])} on {plain_day(h['date'])}. The newer one is used" +
-                                (", but where the older one would change a result, the rule is left for you to check" if left else ""))
+            # Shares rarely disappear, so one of the two patterns is probably wrong, unless the balance sheet agrees with the newer one.
+            agrees = capital and any(abs(h["shares"] * c["face"] / CR / x - 1) < 0.01 for x in filed)
+            if ratio > 1.01 and not agrees:
+                doubt(ratio, f"the last two shareholding patterns do not agree: {commas(h['shares'] * ratio)} shares on {plain_day(before['date'])}, "
+                             f"{commas(h['shares'])} on {plain_day(h['date'])}. The newer one is used")
+        for e in events.get(sym, []):
+            if e.get("rights") and held_on and date.fromisoformat(e["ex"]) > held_on - timedelta(45) and e["ex"] <= today.isoformat():
+                doubt(e["rights"], f"a rights issue ({e['text']}, {plain_day(e['ex'])}) may have added shares after the last shareholding pattern")
         if warnings:
             d["warnings"] = warnings
         out[sym] = d

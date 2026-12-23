@@ -74,7 +74,7 @@ for (const d of list) {
   answers.set(d.symbol, { own, direct });
   const lastOf = (h) => { const y = Object.keys(h || {}).sort().at(-1); return y ? [h[y], y] : [null, ""]; };
   const [rev, ry] = lastOf(d.revenue_history), [eb, ey] = lastOf(d.ebitda_history), [nw, ny] = lastOf(d.net_worth_history);
-  const box = (name, v, unit) => `<div><dt>${name}</dt><dd>${v === null || v === undefined ? "Not found" : fmt(v, unit)}</dd></div>`;
+  const box = (name, v, unit) => `<div><dt>${name}</dt><dd>${v === null || v === undefined ? ((d.warnings || []).length ? "Not certain" : "Not found") : fmt(v, unit)}</dd></div>`;
   const tab = (id, title, v, on) => `<button role="tab" type="button" id="t-${id}" data-route="${id}" aria-controls="p-${id}" aria-selected="${on}" tabindex="${on ? 0 : -1}">Move to<b>${title}</b>${verdictText(v)}</button>`;
   const short = (v) => v.kind === "FAIL" ? `${v.failed.length} failed` : `none failed, ${v.open.length} to check`;
   const notes = (d.warnings || []).map((w) => `<li>${esc(w[0].toUpperCase() + w.slice(1))}.</li>`).join("");
@@ -82,7 +82,7 @@ for (const d of list) {
     title: `${d.name} (${d.symbol}): can it move to the main board?`,
     description: `${d.name}, NSE SME. NSE main board: ${short(own)}. BSE main board: ${short(direct)}. Every migration rule listed, and checked where published figures exist.`,
     body: `<h1>${esc(d.name)}</h1>
-<p class="where">Listed on NSE SME, symbol ${esc(d.symbol)}${d.first_trade_date ? `, since ${longDate(d.first_trade_date)} (${fmt(d.listed_years, "yrs")})` : ""}${d.series === "ST" ? ". Now in the trade-to-trade series (ST)" : ""}</p>
+<p class="where">Listed on NSE SME, symbol ${esc(d.symbol)}${d.first_trade_date ? `, since ${longDate(d.first_trade_date)} (${fmt(d.listed_years, "yrs")})` : ""}${/^S[TZ]$/.test(d.series) ? `. Now in the trade-to-trade series (${d.series})` : ""}</p>
 <dl class="facts">${box("Market cap", d.market_cap_cr, "Cr")}${box(`Revenue${ry ? `, FY ${ry}` : ""}`, rev, "Cr")}${box(`EBITDA${ey ? `, FY ${ey}` : ""}`, eb, "Cr")}${box(`Net worth${ny ? `, FY ${ny}` : ""}`, nw, "Cr")}${box("Paid-up capital", d.paid_up_capital_cr, "Cr")}${box("Promoter holding", d.promoter_holding_pct, "%")}${box("Public shareholders", d.public_shareholders, "#")}${box("Last price", d.last_close, "Rs")}</dl>
 ${notes ? `<div class="notes"><p>Please note:</p><ul>${notes}</ul></div>` : ""}
 <div class="routes" role="tablist" aria-label="Where to move">${tab("nse", "NSE main board", own, true)}${tab("bse", "BSE main board", direct, false)}</div>

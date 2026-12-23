@@ -23,7 +23,8 @@ YEAR_TAGS = {
     "pat_owners": ["ProfitOrLossAttributableToOwnersOfParent", "ProfitLossForThePeriod", "ProfitLossForPeriod"],
     "paid_up": ["PaidUpValueOfEquityShareCapital"],
     "reserves_note": ["ReserveExcludingRevaluationReserves"],
-    "issued": ["ProceedsFromIssuingShares"],  # new share money, from the cash flow statement
+    "tci": ["ComprehensiveIncomeForThePeriodAttributableToOwnersOfParent", "ComprehensiveIncomeForThePeriod"],
+    "issued": ["ProceedsFromIssuingShares", "ProceedsFromIssuingSharesClassifiedAsFinancingActivities"],  # new share money, from the cash flow statement
     "dividend": ["DividendsPaidClassifiedAsFinancingActivities"],
 }
 DAY_TAGS = {
@@ -113,8 +114,23 @@ def annual(text):
         if before is not None and tax is not None:
             aim = before - tax + (at("ProfitLossFromDiscontinuingOperationAfterTax") or 0)
         out["pat"] = min(lines, key=lambda v: abs(v - aim)) if aim else lines[0]
-        if abs(out.get("pat_owners", 0)) < abs(out["pat"]) / 1000:
+        outside = at("ProfitOrLossAttributableToNonControllingInterests")
+        if outside is not None and abs(outside) < abs(out["pat"]):  # Ind AS: often left at zero or mistyped
+            if abs(out["pat"] - outside - out.get("pat_owners", 0)) > 0.02 * abs(out["pat"]):
+                out["pat_owners"] = out["pat"] - outside
+        elif abs(out.get("pat_owners", 0)) < abs(out["pat"]) / 1000:
             out["pat_owners"] = out["pat"]
+    whole = at("ComprehensiveIncomeForThePeriod")
+    if whole and lines and abs(out.get("tci", 0) - whole) > 0.02 * abs(whole):
+        outside = at("ComprehensiveIncomeForThePeriodAttributableToOwnersOfParentNonControllingInterests") or \
+            at("ProfitOrLossAttributableToNonControllingInterests") or 0
+        if abs(whole - outside - out.get("tci", 0)) > 0.02 * abs(whole):
+            out["tci"] = whole - outside
+    # The same sales and profit for the year and for its last half or quarter: one of the columns was copied.
+    for part in {c for c, (s, e) in contexts.items() if s and e == end and c != cid} | ({"OneD"} - {cid}):
+        if out.get("revenue") and all(_number(facts.get((t, part), "")) == _number(facts.get((t, cid), "x"))
+                                      for t in ("RevenueFromOperations", "ProfitBeforeTax", "Expenses")):
+            out["repeat"] = True
     for name, tags in DAY_TAGS.items():
         for tag in tags:
             found = [_number(facts[(tag, c)]) for c, (s, e) in contexts.items()

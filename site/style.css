@@ -47,7 +47,7 @@ th, td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-
 thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bottom: 2px solid var(--ink); padding-top: 4px; padding-bottom: 5px; }
 .res { font-weight: bold; white-space: nowrap; }
 .res.pass { color: var(--pass); } .res.fail { color: var(--fail); } .res.manual { color: var(--open); } .res.skip { color: var(--soft); font-weight: normal; }
-.scroll { overflow-x: auto; }
+.scroll { overflow-x: auto; margin-bottom: 10px; }
 
 /* List of companies */
 .tools { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin: 12px 0; font-size: 15px; }
@@ -73,14 +73,14 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
 .facts dd { margin: 0; font-weight: bold; font-variant-numeric: tabular-nums; }
 .notes { font-size: 14px; border-left: 3px solid #dcb74b; padding-left: 12px; margin: 14px 0; }
 .routes { display: grid; grid-template-columns: 1fr 1fr; margin: 28px 0 0; border-bottom: 2px solid var(--navy); }
-.routes button { font: inherit; text-align: left; padding: 12px 16px; border: 1px solid var(--line); border-bottom: 0; background: #f3f5f7; color: var(--ink); cursor: pointer; }
+.routes button { display: flex; flex-direction: column; font: inherit; text-align: left; padding: 12px 16px; border: 1px solid var(--line); border-bottom: 0; background: #f3f5f7; color: var(--ink); cursor: pointer; }
 .routes button + button { border-left: 0; }
 .routes b { display: block; font-size: 18px; }
 .routes button[aria-selected="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
 .routes button[aria-selected="true"] .res { color: #fff; }
 .panel { padding-top: 18px; }
 .verdict { border-left: 6px solid; padding: 4px 0 4px 16px; margin-bottom: 12px; }
-.verdict p { margin: 0; }
+.verdict p { margin: 0; max-width: 90ch; } .verdict p + p { margin-top: 5px; }
 .verdict .answer { font-size: 22px; font-weight: bold; line-height: 1.3; }
 .verdict.pass { border-color: var(--pass); } .verdict.pass .answer { color: var(--pass); }
 .verdict.fail { border-color: var(--fail); } .verdict.fail .answer { color: var(--fail); }
@@ -91,7 +91,7 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
 .rules { table-layout: fixed; }
 .rules .no { width: 62px; } .rules th:nth-child(3) { width: 170px; } .rules th:nth-child(4) { width: 160px; } .rules th:nth-child(5) { width: 132px; }
 .rules .no { color: var(--soft); white-space: nowrap; }
-.rules .has { font-weight: bold; font-variant-numeric: tabular-nums; }
+.rules .has { font-weight: bold; font-variant-numeric: tabular-nums; } .rules .gap { font-weight: normal; }
 .rules summary { font-weight: bold; cursor: pointer; }
 .rules details p { font-size: 15px; margin: 6px 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); }
 .rules .rule p.small { margin: 2px 0 0; }
@@ -100,12 +100,11 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
 .tag { font-weight: normal; font-size: 13px; color: var(--soft); border: 1px solid var(--line); padding: 0 5px; white-space: nowrap; }
 .star { border: 0; background: none; font-size: 18px; line-height: 1; padding: 2px 4px; margin-left: 2px; color: #7b828b; cursor: pointer; }
 .star[aria-pressed="true"] { color: #b57a00; }
-.options { display: grid; grid-template-columns: 1fr 40px 1fr; align-items: start; }
-.or { text-align: center; padding-top: 80px; font-weight: bold; }
+.or { text-align: center; padding: 8px 0; font-weight: bold; }
 .option { border: 1px solid var(--line); padding: 12px 14px; }
 .option .small { margin: 2px 0 6px; }
-.inner td:nth-child(1) { width: 38%; padding-left: 0 !important; } .inner .need { width: 25%; } .inner .has { width: 21%; }
-.inner td { padding-right: 8px; font-size: 14px !important; }
+.inner .rule { padding-left: 0 !important; } .inner .need { width: 170px; } .inner .has { width: 160px; } .inner .out { width: 117px; }
+.inner tr:last-child td { border-bottom: 0; }
 .diff { table-layout: fixed; }
 .diff th:first-child { width: 190px; padding-right: 16px; } .diff th:first-child:nth-last-child(2) { width: 270px; }
 .diff th[scope], .figures th[scope] { font-weight: bold; }
@@ -130,7 +129,6 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
 }
 @media (max-width: 999px) { .list .res { white-space: normal; } .list td:nth-child(2) { white-space: nowrap; } .list thead .n { white-space: normal; } }
 @media (max-width: 800px) {
-  .options { grid-template-columns: 1fr; } .or { padding: 8px 0; }
   .form fieldset { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 680px) {
@@ -145,7 +143,7 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
   .rules thead, .diff thead, .list thead { display: none; }
   .rules, .rules tbody, .diff, .diff tbody, .list, .list tbody { display: block; }
   .rules tr { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; border-bottom: 1px solid var(--line); padding: 9px 0; }
-  .rules td { border: 0; padding: 0; width: auto !important; }
+  .rules td, .rules .sub td { border: 0; padding: 0; width: auto !important; }
   .rules .no { grid-column: 1; width: auto; font-size: 13px; } .rules tr.main .no::before { content: "Rule "; }
   .rules .sub > td:first-child:empty { display: none; }
   .rules .out { grid-column: 2; grid-row: 1; text-align: right; }
@@ -154,7 +152,8 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
   .rules .need:empty, .rules .has:empty { display: none; }
   .rules .need::before, .rules .has::before { content: attr(data-l) ": "; color: var(--soft); font-weight: normal; }
   .rules tr.either { display: block; }
-  .inner tr { padding: 7px 0; } .inner .rule { padding-left: 0 !important; }
+  .inner tr { padding: 7px 0; } .inner .need, .inner .has { padding-left: 0 !important; }
+  .figures { min-width: 0; font-size: 14px; } .figures td, .figures thead th:not(:first-child) { padding-left: 8px; }
   .diff tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .diff th, .diff td { display: block; border: 0; padding: 3px 0; }
   .diff th:first-child { width: auto !important; }
