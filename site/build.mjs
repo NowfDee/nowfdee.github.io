@@ -206,7 +206,7 @@ page("rules/index.html", {
   body: `<h1>Rules and sources</h1>
 <h2 id="documents">Official documents</h2>
 <p>The rules on this website come from these documents of NSE and BSE. The links open the exchange's own copy. Before you apply, ask the exchange whether a newer one is out.</p>
-<table class="diff docs"><thead><tr><th>Moving</th><th>Rules used</th><th>Document</th></tr></thead><tbody>${Object.values(ROUTES).map((r) => `<tr><th scope="row">${r.from} to ${r.to}</th><td data-l="Rules used">${esc(r.source)}.${r.note ? ` ${esc(r.note)}` : ""}</td><td data-l="Document">${r.doc ? `<a href="${esc(r.doc[0])}" target="_blank" rel="noopener">${esc(r.doc[1])}</a>` : "No working link to BSE's own copy was found. Ask BSE for the notice by its number."}</td></tr>`).join("")}</tbody></table>
+<table class="diff docs"><thead><tr><th>Moving</th><th>Rules used</th><th>Document</th></tr></thead><tbody>${Object.values(ROUTES).map((r) => `<tr><th scope="row">${r.from} to ${r.to}</th><td data-l="Rules used">${esc(r.source)}.${r.note ? ` ${esc(r.note)}` : ""}</td><td data-l="Document">${r.doc ? `<a href="${esc(r.doc[0])}" target="_blank" rel="noopener">${esc(r.doc[1])}</a>` : `<a href="${esc(r.older[0])}" target="_blank" rel="noopener">${esc(r.older[1])}</a>. ${esc(r.older[2])}`}</td></tr>`).join("")}</tbody></table>
 <h2>What the results mean</h2>
 <table class="diff"><tbody><tr><th scope="row">${mark("PASS")}</th><td>The published figure meets the limit.</td></tr><tr><th scope="row">${mark("FAIL")}</th><td>The published figure does not meet the limit.</td></tr>
 <tr><th scope="row">${mark("MANUAL")}</th><td>The rule needs a document or a search on another website, or the figure was not found. It is never guessed.</td></tr></tbody></table>

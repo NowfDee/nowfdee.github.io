@@ -140,5 +140,20 @@ for state, want in (("listed", ["MANUAL", "FAIL", "FAIL", "FAIL", "FAIL"]), ("t2
     ok(f"surveillance '{state}' on the four routes", got == want, got)
 ok("complaints and listing day reach the rules", [rows[i] for i in ("nse_13", "bse_15", "nse_9", "nse_10")] == ["PASS", "PASS", "PASS", "MANUAL"], rows)
 
+import screener  # noqa: E402
+sc = {"slug": "AAA", "source_url": "u", "scraped_at": "2026-12-23T12:00", "revenue_history": {"2020": 5, "2024": 80, "2025": 90, "2026": 100}, "ebitda_history": {"2024": 7},
+      "pat_history": {}, "net_worth_history": {"2024": 40, "2026": 99}, "paid_up_capital_cr": 12.5, "promoter_holding_pct": 55.1, "public_shareholders": 700, "face_value": 10}
+def company(**k):
+    return {"symbol": "AAA", "fy": 2026, "revenue_history": {"2025": 90.2}, "ebitda_history": {}, "pat_history": {}, "net_worth_history": {}, "filings": {"2026": {}}, **k}
+d = company(); screener.fill_missing(d, sc)
+ok("Screener fills only gaps in the last 3 years", d["revenue_history"] == {"2024": 80, "2025": 90.2} and d["net_worth_history"] == {"2024": 40}
+   and d["paid_up_capital_cr"] == 12.5 and "public_shareholders" not in d and "Screener.in" in d["warnings"][-1], d)
+d = company(warnings=["the last two shareholding patterns do not agree"]); screener.fill_missing(d, sc)
+ok("Screener does not overrule a doubt", "paid_up_capital_cr" not in d, d)
+d = company(symbol="BBB", revenue_history={"2025": 300}); ok("another company is refused", not screener.fill_missing(d, sc) and d["revenue_history"] == {"2025": 300}, d)
+f = screener.bse_figures("543926", {**sc, "slug": "543926"}, 50)
+ok("BSE figures", f["shares"] == 12500000 and f["holders"] == 700 and f["revenue"] == {"2020": 5, "2024": 80, "2025": 90} and f["source"] == "Screener.in", f)
+ok("BSE: other company refused", screener.bse_figures("543927", {**sc, "slug": "543926"}, 50) is None)
+
 print(f"{sum(checks)} of {len(checks)} passed")
 sys.exit(not all(checks))

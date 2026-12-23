@@ -8,14 +8,17 @@ export const ROUTES = {
     doc: ["https://nsearchives.nseindia.com/content/circulars/CML67671.pdf", "NSE circular NSE/CML/67671 (PDF)"] },
   "NSE>BSE": { from: "NSE SME", to: "BSE main board",
     source: "BSE notice 20260223-19, Annexure A, in force from 1 March 2026 (direct listing)",
-    doc: ["https://www.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20260223-19", "BSE notice 20260223-19 (Annexure A is attached there)"],
+    doc: ["https://www.bseindia.com/downloads1/SME_companies_migration_to_Main_Board.pdf", "BSE eligibility criteria, 1 March 2026 (PDF)"],
     note: "Another way: if the company applies to the NSE main board and to BSE at the same time, BSE treats its own " +
           "migration criteria as met once NSE gives in-principle approval (BSE notice 20261202-11, note i)." },
   "BSE>NSE": { from: "BSE SME", to: "NSE main board",
     source: "NSE master circular of 30 April 2026, section 4.2 (circular NSE/SME/61057 of 7 March 2024), in force from 1 April 2024",
     doc: ["https://nsearchives.nseindia.com/content/circulars/SME61057.zip", "NSE circular NSE/SME/61057 (ZIP file, see part B of Annexure 1)"] },
   "BSE>BSE": { from: "BSE SME", to: "BSE main board",
-    source: "BSE notice 20261202-11, in force from 2 December 2026" }, // no official copy with a working address found yet
+    source: "BSE notice 20261202-11, in force from 2 December 2026",
+    // BSE's own copy of the December notice has no working address yet; its PDF still shows the version before.
+    older: ["https://www.bseindia.com/downloads1/SME_companies_migration_to_Main_Board.pdf", "BSE eligibility criteria, 1 March 2026 (PDF)",
+      "This is the version before the notice of 2 December 2026, which changed some limits. BSE has no working link to the new one yet."] },
 };
 
 // ── Building blocks ─────────────────────────────────────────────────────────

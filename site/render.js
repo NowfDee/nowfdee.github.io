@@ -247,7 +247,7 @@ export function routeView(route, data) {
   }
   const button = (key, text, n) => `<button type="button" data-show="${key}"${key === "" ? ' class="on"' : ""}>${text} (${n})</button>`;
   return `<div class="verdict ${v.kind.toLowerCase()}"><p class="answer">${verdictText(v)}</p>${details(v, x).map((t) => `<p>${t}</p>`).join("")}</div>
-${other}<p class="small">Rules used: ${esc(info.source)}.${info.doc ? ` <a href="${esc(info.doc[0])}" target="_blank" rel="noopener">Open the official document</a>.` : ""}${by.bse_2 ? "" : " All rules below are compulsory."}</p>
+${other}<p class="small">Rules used: ${esc(info.source)}.${info.doc ? ` <a href="${esc(info.doc[0])}" target="_blank" rel="noopener">Open the full official document</a>.` : info.older ? ` <a href="${esc(info.older[0])}" target="_blank" rel="noopener">Open BSE's document of 1 March 2026</a>, the version before this notice.` : ""}${by.bse_2 ? "" : " All rules below are compulsory."}</p>
 <div class="show" role="group" aria-label="Show rules">Show: ${button("", "All", v.total)} ${button("FAIL", "Failed", v.failed.length)} ${button("MANUAL", "To check", v.open.length)} ${button("PASS", "Passed", v.passed.length)}</div>
 ${SECTIONS[route].map(([name, items]) => `<section class="block"><h3>${esc(name)}</h3>
 <table class="rules"><thead><tr><th class="no">No.</th><th>Rule</th><th>Needed</th><th>Company has</th><th>Result</th></tr></thead>${items.map((i) => ruleRow(i, by, x)).join("")}</table></section>`).join("\n")}`;
