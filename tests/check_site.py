@@ -18,7 +18,9 @@ def need(ok, text):
 
 
 def share(key):
-    return sum(bool(d.get(key)) for d in facts.values()) / len(facts)
+    # A new company files its first yearly results only months after listing, so it is not counted here.
+    old = [d for d in facts.values() if d.get("listed_years", 0) >= 1.1 or not key.endswith("_history")]
+    return sum(bool(d.get(key)) for d in old) / max(len(old), 1)
 
 
 for key, least in {"avg_mcap_3m_nse_cr": .9, "public_shareholders": .9, "promoter_holding_pct": .9, "revenue_history": .85,
@@ -30,13 +32,14 @@ need(full >= .7, f"only {full:.0%} of the companies listed for 3 years have 3 ye
 until = date.fromisoformat(next(iter(facts.values()))["data_until"])
 need((date.today() - until).days <= 8, f"prices stop at {until}")
 
+odd = []  # pages of single companies with a problem: a few must not stop the update of all the others
 pages = list(DIST.rglob("*.html"))
 need(len(pages) >= len(facts) + 5, f"only {len(pages)} pages")
 files = {p.relative_to(DIST).as_posix() for p in DIST.rglob("*") if p.is_file()}
 for p in pages:
-    text = p.read_text("utf-8")
+    text, before = p.read_text("utf-8"), len(bad)
     # Whole words only, and "Infinity" only as a number: a company may be called Infinity.
-    wrong = re.search(r">[^<]*(\bundefined\b|\bNaN\b|\[object|₹-?Infinity|Infinity (?:Cr|%)|\bnull\b)", text)
+    wrong = re.search(r">[^<]*(\bundefined\b|\bNaN\b|\[object|∞|\bnull\b)", text)
     need(not wrong, f"'{wrong and wrong.group(1)}' shown on {p.relative_to(DIST)}")
     if p.name == "404.html":
         continue
@@ -46,8 +49,12 @@ for p in pages:
         target = (p.parent / unquote(link)).resolve()
         rel = target.relative_to(DIST.resolve()).as_posix() if target.is_relative_to(DIST.resolve()) else "outside"
         need(rel in files or (rel + "/index.html").lstrip("./") in files or rel == ".", f"broken link {link} on {p.relative_to(DIST)}")
+    if len(bad) > before and p.parent.parent.name == "company":
+        odd += bad[before:]
+        del bad[before:]
+need(len(odd) <= len(facts) / 50, f"{len(odd)} problems on company pages")
 
 print(f"{len(pages)} pages checked, {len(bad)} problem(s)")
-for b in bad[:20]:
+for b in (bad + odd)[:20]:
     print("  -", b)
 sys.exit(bool(bad))

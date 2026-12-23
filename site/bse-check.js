@@ -145,7 +145,7 @@ ${ROUTES.map(([id, route]) => `<div class="panel" id="p-${id}" role="tabpanel" a
 
 // ── Page heading ────────────────────────────────────────────────────────────
 function heading() {
-  const c = company, traded = c && c.last_traded !== c.data_until ? ` on ${longDate(c.last_traded)}` : "";
+  const c = company, traded = c && c.last_traded !== page.until ? ` on ${longDate(c.last_traded)}` : "";
   if (c) document.title = `${c.name}: main board check`;
   $("#bse-name").textContent = c ? c.name : "Check a BSE SME company";
   $("#bse-line").textContent = {

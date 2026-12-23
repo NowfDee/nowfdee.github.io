@@ -1,5 +1,6 @@
 {
-"at": "2026-12-23T11:18+05:30",
-"full": false,
-"problems": []
+"at": "2026-12-23T11:38+05:30",
+"full": true,
+"problems": [],
+"worked": {"BSE daily files": "2026-12-22", "NSE daily files": "2026-12-22", "company actions": "2026-12-23", "company list": "2026-12-23", "shareholding": "2026-12-23", "yearly results": "2026-12-23"}
 }

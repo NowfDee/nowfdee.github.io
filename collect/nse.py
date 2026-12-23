@@ -50,7 +50,7 @@ def get(url, timeout=30, tries=3, referer=HOME):
             if e.code == 404:
                 raise NotFound(url) from None
             error = e
-        except (urllib.error.URLError, TimeoutError, OSError, EOFError) as e:
+        except Exception as e:  # also a download cut short (IncompleteRead) or damaged (zlib.error)
             error = e
         if attempt + 1 < tries:
             time.sleep(4 * (attempt + 1))
@@ -59,10 +59,11 @@ def get(url, timeout=30, tries=3, referer=HOME):
 
 def api(path, timeout=60, **params):
     """Read one NSE list as Python objects. NSE needs its page opened once first (cookies)."""
-    with _lock:
-        need = not _state["cookies"]
-        _state["cookies"] = True
-    if need:
-        get(HOME)
+    if not _state["cookies"]:
+        try:
+            get(HOME)
+            _state["cookies"] = True
+        except Exception:  # the page may move one day; the lists may still answer
+            pass
     data = json.loads(get(API + path + "?" + urllib.parse.urlencode(params), timeout=timeout))
     return data["data"] if isinstance(data, dict) else data

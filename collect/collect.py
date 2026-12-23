@@ -64,6 +64,13 @@ def parse_day(text):
     return None
 
 
+def xml(url):
+    text = nse.get(url).decode("utf-8", "replace")
+    if not re.search(r"<(\w+:)?xbrl\b", text[:5000]):  # a "blocked" or "maintenance" page must not count as an empty filing
+        raise ValueError("not an XBRL file")
+    return text
+
+
 # ── Companies ───────────────────────────────────────────────────────────────
 
 def companies():
@@ -81,12 +88,26 @@ def companies():
             "series": r[at["SERIES"]].strip(),
             "listed": listed.date().isoformat() if listed else None,
             "isin": r[at["ISIN_NUMBER"]].strip(),
-            "face": float(r[at["FACE_VALUE"]] or 0) or None,
+            "face": xbrl._number(r[at["FACE_VALUE"]]) or None,
         }
     old = load("companies.json", {})
+    symbols = {c["isin"]: s for s, c in old.items()}
+    for s, c in out.items():  # a new symbol for the same share: keep the history of the old one
+        before, was = symbols.get(c["isin"]), set(old.get(s, {}).get("was", []))
+        if before and before not in out:
+            was |= {before, *old[before].get("was", [])}
+        if was:
+            c["was"] = sorted(was)
     if len(out) < 0.8 * len(old):
         raise ValueError(f"company list has only {len(out)} names, earlier {len(old)}")
     save("companies.json", out)
+    for name in ("results.json", "holdings.json"):
+        store = load(name, {})
+        for s, c in out.items():
+            for w in set(c.get("was", [])) & set(store):
+                earlier = store.pop(w)
+                store[s] = {**earlier, **store.get(s, {})} if name == "results.json" else store.get(s, earlier)
+        save(name, store)
     log("companies:", len(out))
 
 
@@ -104,7 +125,7 @@ def _nse_rows(text, day):
         sym, series, day_text, close, qty, lakh, trades = (r[i].strip() for i in at)
         if parse_day(day_text).date() != day:
             return None  # on a holiday an earlier day can be served again
-        if series in SME_SERIES:
+        if series in SME_SERIES and (xbrl._number(close) or 0) > 0:
             out.append([sym, series, close, qty, lakh, trades])
     return out
 
@@ -118,7 +139,7 @@ def _bse_rows(text, day):
     for r in csv.DictReader(io.StringIO(text)):
         if r["TradDt"].strip() != day.isoformat():
             return None
-        if r["SctySrs"].strip() in BSE_SERIES:
+        if r["SctySrs"].strip() in BSE_SERIES and (xbrl._number(r["ClsPric"]) or 0) > 0:
             out.append([r["FinInstrmId"].strip(), r["SctySrs"].strip(), r["ClsPric"], r["TtlTradgVol"],
                         f"{float(r['TtlTrfVal'] or 0) / 1e5:.2f}", r["TtlNbOfTxsExctd"], r["FinInstrmNm"].strip()])
     return out
@@ -131,7 +152,7 @@ def daily(exchange, url, parse, columns, minimum):
     have = {p.stem for p in folder.glob("*.csv")}
     holidays = set(load(f"daily/{exchange}_closed.json", []))
     days = [today - timedelta(n) for n in range(KEEP_DAYS)]
-    todo = [d for d in days if d.weekday() < 5 and d.isoformat() not in have | holidays]
+    todo = [d for d in days if d.isoformat() not in have | holidays]  # weekends too: Diwali and Budget sessions
 
     def one(d):
         try:
@@ -146,8 +167,8 @@ def daily(exchange, url, parse, columns, minimum):
     with ThreadPoolExecutor(4) as pool:
         for d, rows in pool.map(one, todo):
             if rows == "closed":
-                # Only call it a holiday once the file is clearly not just late.
-                if (today - d).days > 5:
+                # A holiday is certain only when files of later days exist; else the exchange may just not answer us.
+                if (today - d).days > 5 and max(have, default="") > d.isoformat():
                     holidays.add(d.isoformat())
             elif isinstance(rows, Exception):
                 problems.append(f"{exchange} daily file {d}: {rows!r}")
@@ -196,6 +217,10 @@ def actions():
                 item["rights"] = round((int(rights.group(1)) + int(rights.group(2))) / int(rights.group(2)), 6)
             if item not in out.setdefault(r["symbol"], []):
                 out[r["symbol"]].append(item)
+    for s, items in load("actions.json", {}).items():  # an empty or short answer must not wipe known events
+        for x in items:
+            if x["ex"] >= f"{today - timedelta(KEEP_DAYS + 200)}" and x["ex"] not in {y["ex"] for y in out.get(s, [])}:
+                out.setdefault(s, []).append(x)
     save("actions.json", out)
     log("bonus, split and rights events:", sum(map(len, out.values())))
 
@@ -215,17 +240,23 @@ def results(full):
     for x in nse.api("integrated-filing-results", timeout=90, index="sme", size=20000,
                      from_date=f"{max(since, date(2025, 1, 1)):%d-%m-%Y}", to_date=to):
         if "Financial" in (x.get("type") or "") and (x.get("xbrl") or "").endswith(".xml"):
-            rows.append((x["symbol"], x["qe_Date"], x["consolidated"], x["creation_Date"] or x["broadcast_Date"],
-                         x["xbrl"], x.get("ixbrl")))
+            page = x.get("ixbrl") or ""
+            rows.append((x.get("symbol"), x.get("qe_Date"), x.get("consolidated"), x.get("creation_Date") or x.get("broadcast_Date"),
+                         x["xbrl"], page if page.startswith("https://") and page.endswith(".html") else None))
     if full:
         for kind in ("Annual", "Half-Yearly"):  # the older system, used until early 2025
-            for x in nse.api("corporates-financial-results", timeout=90, index="sme", period=kind,
-                             from_date=f"{since:%d-%m-%Y}", to_date=to):
-                if (x.get("xbrl") or "").endswith(".xml"):
-                    rows.append((x["symbol"], x["toDate"], x["consolidated"], x["broadCastDate"], x["xbrl"], None))
+            try:
+                for x in nse.api("corporates-financial-results", timeout=90, index="sme", period=kind,
+                                 from_date=f"{since:%d-%m-%Y}", to_date=to):
+                    if (x.get("xbrl") or "").endswith(".xml"):
+                        rows.append((x["symbol"], x["toDate"], x["consolidated"], x["broadCastDate"], x["xbrl"], None))
+            except Exception as e:  # NSE will close the older system one day
+                problems.append(f"older results list: {e!r}")
 
     known, wanted = load("companies.json", {}), {}
+    alias = {w: s for s, c in known.items() for w in c.get("was", [])}
     for sym, period, kind, filed, url, page in rows:
+        sym = alias.get(sym, sym)
         end, when = parse_day(period), parse_day(filed or "")
         if sym in known and end and end.month in (3, 6, 9, 12):
             who = "consolidated" if kind == "Consolidated" else "standalone"
@@ -252,14 +283,14 @@ def results(full):
         best, failed = None, False
         for when, url, page in files[:4]:
             try:
-                got = xbrl.annual(nse.get(url).decode("utf-8", "replace"))
+                got = xbrl.annual(xml(url))
             except nse.NotFound:
                 failed = failed or (datetime.now() - when).days < 15  # listed before the file is uploaded
                 continue
             except Exception as e:  # never store half an answer: the whole filing is tried again next run
                 problems.append(f"results {sym} {end}: {e!r}")
                 return job, None, True
-            if not got:
+            if not got or got["end"] != end:  # no full year in it, or the year is typed wrongly
                 continue
             if best is None:
                 best = {**got, "file": files[0][1], "read": url, "page": page, "filed": when.date().isoformat()}
@@ -273,7 +304,10 @@ def results(full):
     with ThreadPoolExecutor(4) as pool:
         for (sym, end, who, files), got, failed in pool.map(one, todo):
             if got:
-                store.setdefault(sym, {}).setdefault(got.pop("end"), {})[who] = got
+                year = store.setdefault(sym, {}).setdefault(got.pop("end"), {})
+                if not ("share_capital" in got and "reserves" in got):  # a correction without balance sheet keeps the earlier one
+                    got = {**year.get(who, {}), **got}
+                year[who] = got
             elif not failed:
                 tried[files[0][1]] = end
             done += 1
@@ -292,14 +326,16 @@ def holdings(full):
     if full:
         since = today - timedelta(400)
     known, store, newest = load("companies.json", {}), load("holdings.json", {}), {}
+    alias = {w: s for s, c in known.items() for w in c.get("was", [])}
     step = since
     while step <= today:  # NSE cuts very long lists, so ask for two months at a time
         end = min(step + timedelta(60), today)
         for x in nse.api("corporate-share-holdings-master", timeout=90, index="sme",
                          from_date=f"{step:%d-%m-%Y}", to_date=f"{end:%d-%m-%Y}"):
             day, sent = parse_day(x.get("date") or ""), parse_day(x.get("broadcastDate") or "")
-            if x["symbol"] in known and day and (x.get("xbrl") or "").endswith(".xml"):  # some are PDF only
-                key, mine = (day, sent or datetime.min, x["xbrl"]), newest.setdefault(x["symbol"], {})
+            sym = alias.get(x.get("symbol"), x.get("symbol"))
+            if sym in known and day and day.date() <= today and (x.get("xbrl") or "").endswith(".xml"):  # some are PDF only
+                key, mine = (day, sent or datetime.min, x["xbrl"]), newest.setdefault(sym, {})
                 mine[day] = max(mine.get(day, key), key)
         step = end + timedelta(1)
     todo, earlier = [], []
@@ -314,7 +350,7 @@ def holdings(full):
     def one(job):
         sym, (day, _, url) = job
         try:
-            got = xbrl.holding(nse.get(url).decode("utf-8", "replace"))
+            got = xbrl.holding(xml(url))
             return sym, {**got, "date": day.date().isoformat(), "file": url} if got.get("shares") else None
         except Exception as e:
             problems.append(f"shareholding {sym}: {e!r}")
@@ -343,6 +379,7 @@ def main():
     first = not (DATA / "results.json").exists()
     full = first or "--full" in sys.argv or datetime.now(IST).weekday() == 6
     log("full run" if full else "daily run")
+    today, worked = f"{datetime.now(IST).date()}", load("last_run.json", {}).get("worked", {})  # last day each source answered
     for name, job in [
         ("company list", companies),
         ("NSE daily files", lambda: daily("nse", NSE_DAY, _nse_rows,
@@ -356,10 +393,14 @@ def main():
     ]:
         try:
             job()
+            worked[name] = today
         except Exception as e:
+            worked.setdefault(name, today)
             problems.append(f"{name}: {e!r}")
             log("PROBLEM", name, repr(e))
-    save("last_run.json", {"at": datetime.now(IST).isoformat(timespec="minutes"), "full": full,
+    for x in ("nse", "bse"):
+        worked[f"{x.upper()} daily files"] = max((p.stem for p in (DATA / "daily" / x).glob("*.csv")), default="")
+    save("last_run.json", {"worked": worked, "at": datetime.now(IST).isoformat(timespec="minutes"), "full": full,
                            "problems": problems[:50]})
     log("finished with", len(problems), "problem(s)")
     for p in problems[:20]:

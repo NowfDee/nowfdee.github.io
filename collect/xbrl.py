@@ -43,7 +43,8 @@ DAY_TAGS = {
 
 def _number(text):
     try:
-        return float(text.strip().replace(",", ""))
+        v = float(text.strip().replace(",", ""))
+        return v if abs(v) < 1e15 else None  # also refuses "NaN" and "Infinity", which would break every page
     except ValueError:
         return None
 
@@ -95,6 +96,8 @@ def annual(text):
     if not full:
         return None
     cid, end = full
+    if not any(_number(facts.get((t, cid), "")) for t in ("RevenueFromOperations", "OtherIncome", "Expenses", *YEAR_TAGS["pbt"])):
+        return None  # an empty form: every amount is zero
     out = {"end": end}
     for name, tags in YEAR_TAGS.items():
         for tag in tags:

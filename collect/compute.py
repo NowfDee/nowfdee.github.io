@@ -40,7 +40,13 @@ def read_days(exchange):
             for r in csv.reader(f):
                 if r[0] in ("symbol", "code"):
                     continue
-                prices[r[0]][d] = (float(r[2]), float(r[3] or 0), float(r[4] or 0), int(float(r[5] or 0)))
+                try:
+                    day = (float(r[2]), float(r[3] or 0), float(r[4] or 0), int(float(r[5] or 0)))
+                except ValueError:
+                    continue
+                if not 0 < day[0] < 1e9:
+                    continue
+                prices[r[0]][d] = day
                 series[r[0]] = r[1]
                 if len(r) > 6:
                     names[r[0]] = r[6]
@@ -55,7 +61,12 @@ def adjust(rows, events, held_on):
     """
     warnings, later = [], 1.0
     rows = dict(rows)
-    for ev in sorted((e for e in events if e["factor"] != 1), key=lambda e: e["ex"]):
+    same = defaultdict(list)
+    for e in events:
+        if e["factor"] != 1 and e["factor"] not in [x["factor"] for x in same[e["ex"]]]:  # the same bonus can be listed twice
+            same[e["ex"]].append(e)
+    for ex, es in sorted(same.items()):  # a bonus and a split on one day count as one event
+        ev = {"ex": ex, "factor": math.prod(e["factor"] for e in es), "text": " and ".join(e["text"] for e in es)}
         ex, f = date.fromisoformat(ev["ex"]), ev["factor"]
         before = [d for d in rows if d < ex]
         after = [d for d in rows if d >= ex]
@@ -173,9 +184,11 @@ def one_year(f, year, capital, later, other):
         if abs(gap) > max(0.02 * abs(g["revenue"]), 0.5 * CR):
             notes.append(f"FY {year}: sales, costs and profit in the filing do not add up, so sales and operating profit are not used")
             g["skip_sales"] = True
-    if f.get("repeat"):
-        notes.append(f"FY {year}: the filing shows the same figures for the full year and for its last part, so sales and operating "
-                     "profit are not used")
+    alone = (other or {}).get("revenue", 0) if (other or {}).get("year") == year else 0
+    if f.get("repeat") and g.get("revenue", 0) < 0.9 * alone:
+        # Year and last half are the same. Usually the year was copied into the half; when the group sells
+        # less than the company alone, it was the other way round.
+        notes.append(f"FY {year}: the filing shows half-year figures in the full-year column, so sales and operating profit are not used")
         g["skip_sales"] = True
 
     # Equity shares only. Share capital above today's equity capital holds preference shares.
@@ -227,7 +240,7 @@ def finances(years, capital):
         for end in sorted(years, reverse=True):
             if kind in years[end]:
                 year = int(end[:4])
-                other = next((alone[y] for y in (year + 1, year, year - 1) if y in alone), None) if kind == "consolidated" else None
+                other = next((alone[y] for y in (year, year + 1, year - 1) if y in alone), None) if kind == "consolidated" else None
                 g = one_year(years[end][kind], year, capital, later, other)
                 chosen[end] = (kind, g)  # consolidated is read last and wins
                 later = None if g.get("bad") else g
@@ -323,10 +336,14 @@ def nse_companies():
     results, events = load("results.json", {}), load("actions.json", {})
     prices, calendar, _, series = read_days("nse")
     today, out = calendar[-1], {}
-    for sym, c in names.items():
-        h, rows, warnings = holds.get(sym, {}), prices.get(sym, {}), []
+
+    def one(sym, c):
+        h, rows, warnings = holds.get(sym, {}), {}, []
+        for s in (*c.get("was", []), sym):  # earlier symbols of the same share
+            rows.update(prices.get(s, {}))
+        happened = [e for s in (*c.get("was", []), sym) for e in events.get(s, [])]
         held_on = date.fromisoformat(h["date"]) if h else None
-        rows, later, notes, steady = adjust(rows, events.get(sym, []), held_on)
+        rows, later, notes, steady = adjust(rows, happened, held_on)
         warnings += notes
         shares = h["shares"] * later if h else None
         d = {"symbol": sym, "name": c["name"], "isin": c["isin"], "series": series.get(sym, c["series"]),
@@ -360,7 +377,7 @@ def nse_companies():
             filed = d["filings"][max(d["filings"])]["capital"] if d["filings"] else []
             # Bonus shares raise the capital, a split does not; rights issues can triple it. Beyond that, say so.
             since = f"{max(d['filings'])}-03-31" if filed else ""
-            grown = math.prod(e["factor"] for e in events.get(sym, []) if since and e["ex"] > since)
+            grown = math.prod(e["factor"] for e in happened if since and e["ex"] > since)
             if filed and all(not 0.3 < capital / CR / (x * g) < 3.2 for g in (1, grown) for x in filed):
                 warnings.append(f"the shareholding pattern shows equity capital of ₹{capital / CR:,.2f} Cr, but the last yearly results show "
                                 f"₹{filed[0]:,.2f} Cr. Market capitalisation uses the shareholding pattern")
@@ -376,25 +393,37 @@ def nse_companies():
 
         before = (h or {}).get("previous")
         if before:
-            grown = math.prod(e["factor"] for e in events.get(sym, []) if before["date"] < e["ex"] <= h["date"])
+            grown = math.prod(e["factor"] for e in happened if before["date"] < e["ex"] <= h["date"])
             ratio = before["shares"] * grown / h["shares"]
             # Shares rarely disappear, so one of the two patterns is probably wrong, unless the balance sheet agrees with the newer one.
             agrees = capital and any(abs(h["shares"] * c["face"] / CR / x - 1) < 0.01 for x in filed)
             if ratio > 1.01 and not agrees:
                 doubt(ratio, f"the last two shareholding patterns do not agree: {commas(h['shares'] * ratio)} shares on {plain_day(before['date'])}, "
                              f"{commas(h['shares'])} on {plain_day(h['date'])}. The newer one is used")
-        for e in events.get(sym, []):
+        for e in happened:
             if e.get("rights") and held_on and date.fromisoformat(e["ex"]) > held_on - timedelta(45) and e["ex"] <= today.isoformat():
                 doubt(e["rights"], f"a rights issue ({e['text']}, {plain_day(e['ex'])}) may have added shares after the last shareholding pattern")
         if warnings:
             d["warnings"] = warnings
-        out[sym] = d
+        json.dumps(d, allow_nan=False)  # raises for a figure that is not a number
+        return d
+
+    for sym, c in names.items():
+        try:
+            out[sym] = one(sym, c)
+        except Exception as e:  # one odd company must never stop the update of all the others
+            print(f"PROBLEM {sym}: {e!r}")
+            out[sym] = {"symbol": sym, "name": c["name"], "isin": c["isin"], "series": c["series"], "first_trade_date": c["listed"],
+                        "data_until": today.isoformat(), "revenue_history": {}, "ebitda_history": {}, "net_worth_history": {},
+                        "warnings": ["the figures of this company could not be read, so every rule is left for you to check"]}
     return out
 
 
 def bse_companies():
     """BSE does not let programs read company filings, so only price figures are ready-made here."""
     prices, calendar, names, series = read_days("bse")
+    if not calendar:
+        return {}
     recent, out = calendar[-1] - timedelta(45), {}
     for code, rows in prices.items():
         if max(rows) < recent:

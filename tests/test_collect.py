@@ -32,7 +32,7 @@ def ok(name, value):
 def run(data, get, api, args=()):
     collect.DATA, collect.problems[:] = data, []
     nse.get, nse.api = get, api
-    collect.xbrl.annual = lambda text: dict(GOOD) if text == "good" else None
+    collect.xbrl.annual = lambda text: dict(GOOD) if "good" in text else None
     sys.argv = ["collect.py", *args]
     collect.log = lambda *a: None
     collect.main()
@@ -66,13 +66,13 @@ with tempfile.TemporaryDirectory() as t:
     def half(url, **k):
         name = url.split("/")[-1][:-4]
         if name == syms[0]:
-            return b"good"
+            return b"<xbrl>good"
         if name == syms[1]:
             raise OSError("timed out")
         if name == syms[2]:
             raise nse.NotFound(url)
         if name == syms[3]:
-            return b"no full year in this one"
+            return b"<xbrl>no full year in this one"
         down()
 
     out = run(data, half, api)
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as t:
     ok("half down: timed-out filing is not marked as done", XML.format(syms[1]) not in out["no_year.json"])
     ok("half down: new filing without its file yet is not marked as done", XML.format(syms[2]) not in out["no_year.json"])
     ok("half down: filing without a full year is marked, so it is opened once", XML.format(syms[3]) in out["no_year.json"])
-    out = run(data, lambda url, **k: b"good" if "x/" in url else down(), api)
+    out = run(data, lambda url, **k: b"<xbrl>good" if "x/" in url else down(), api)
     ok("next run repairs both", out["results.json"].get(syms[1]) and out["results.json"].get(syms[2]))
     ok("next run does not open the finished one again", syms[3] not in out["results.json"])
 

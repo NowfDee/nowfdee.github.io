@@ -28,10 +28,12 @@ jobs:
       url: ${{ steps.deploy3.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main   # the newest data, also when this run had to wait or is started again later
 
       - name: Collect new files from NSE and BSE
         if: github.event_name != 'push'
-        run: python3 collect/collect.py
+        run: timeout 45m python3 collect/collect.py || echo "::warning::Collecting stopped early. What was saved is used, the rest follows next time"
 
       - name: Work out the figures and build the pages
         run: |
@@ -50,7 +52,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data
           git diff --cached --quiet || git commit -m "Data up to $(ls data/daily/nse | tail -1 | cut -d. -f1)"
-          git push
+          git push || { git pull --rebase -X theirs origin main && git push; }
 
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -71,6 +73,9 @@ jobs:
       - id: deploy3
         if: steps.deploy2.outcome == 'failure'
         uses: actions/deploy-pages@v5
+
+      - name: Turn red when a source has gone quiet
+        run: python3 tests/check_fresh.py
 
       # GitHub switches off timed jobs after 60 days without activity; this keeps it switched on.
       - name: Keep the daily update switched on
