@@ -1,4 +1,1 @@
-{
-  "functions": { "api/company.js": { "maxDuration": 30 } },
-  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- ."
-}
+{ "functions": { "api/company.js": { "maxDuration": 30 } } }

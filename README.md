@@ -17,3 +17,5 @@ Only Python and Node are needed; there are no packages to install or update.
 Other tests: `tests/test_figures.py` (figures with known answers), `tests/test_collect.py` (NSE down or half down), `tests/parity.py` (rules against the desktop app). `tests/check_fresh.py` turns the daily run red when a source has not answered for 10 days.
 
 When a circular changes a limit, edit `site/rules.js`.
+
+`server/` is a small Vercel function (project smemigration-api). It fetches one company from Screener.in when its page is opened and has gaps; `site/api.json` holds its address, and an empty address switches it off. After a change, upload the folder's files again to the same Vercel project.
