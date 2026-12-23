@@ -115,11 +115,15 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
 .figures td, .figures thead th:not(:first-child) { text-align: right; padding-right: 0; padding-left: 18px; }
 
 /* Form */
-.form { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 22px; margin: 16px 0; }
+.form { margin: 16px 0; }
+.form fieldset { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 22px; border: 0; margin: 0 0 26px; padding: 0; min-width: 0; }
+.form legend { font-weight: bold; padding: 0; margin-bottom: 8px; }
+.form fieldset p { grid-column: 1 / -1; margin: -8px 0 0; }
 .form label { font-size: 15px; display: block; }
 .form input { display: block; width: 100%; font: inherit; font-size: 16px; padding: 8px 10px; margin-top: 3px; border: 1px solid #7b828b; border-radius: 2px; }
-.form .wide { grid-column: 1 / -1; max-width: 520px; }
-.form small { color: var(--soft); display: block; }
+.form input[aria-invalid="true"] { border: 2px solid var(--fail); }
+.form small { color: var(--soft); display: block; line-height: 1.35; margin-top: 3px; }
+.form .wrong { color: var(--fail); font-weight: bold; }
 
 @media (min-width: 1000px) { /* columns stay in place when the list is filtered */
   .list { table-layout: fixed; } .list th:nth-child(2) { width: 120px; } .list th:nth-child(3) { width: 205px; } .list th:nth-child(n+4) { width: 195px; }
@@ -127,7 +131,7 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
 @media (max-width: 999px) { .list .res { white-space: normal; } .list td:nth-child(2) { white-space: nowrap; } .list thead .n { white-space: normal; } }
 @media (max-width: 800px) {
   .options { grid-template-columns: 1fr; } .or { padding: 8px 0; }
-  .form { grid-template-columns: 1fr 1fr; }
+  .form fieldset { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 680px) {
   .wrap { padding: 0 16px; }
@@ -166,5 +170,5 @@ thead th { font-size: 13px; color: var(--soft); font-weight: normal; border-bott
   .list td:nth-child(4)::before { content: "Move to NSE main board"; } .list td:nth-child(5)::before { content: "Move to BSE main board"; }
   .more { width: 100%; }
 }
-@media (max-width: 420px) { .form { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { .form fieldset { grid-template-columns: 1fr; } }
 @media print { .top nav, .search, .show, .star, .tools, .more, .foot { display: none; } }

@@ -125,21 +125,35 @@ ${sorted.map((d) => { const a = answers.get(d.symbol); return `<tr data-size="${
 });
 
 // ── BSE SME check ───────────────────────────────────────────────────────────
-const lastFY = Math.max(...list.flatMap((d) => Object.keys(d.revenue_history || {}).map(Number)));
+const latest = list.map((d) => Object.keys(d.revenue_history || {}).sort().at(-1)).filter(Boolean).sort();
+const lastFY = Number(latest[latest.length >> 1]); // the year most companies have filed, so it moves on in May, not with the first filing
 const ys = [lastFY, lastFY - 1, lastFY - 2];
-const field = (n, label, hint = "", type = "text") => `<label>${label}<input name="${n}" type="${type}"${type === "text" ? ' inputmode="decimal"' : ""} autocomplete="off">${hint ? `<small>${hint}</small>` : ""}</label>`;
+const field = (n, text, hint, kind = 'type="text" inputmode="decimal"') => `<div class="field"${n === "mcap" ? ' id="mcap-box"' : ""}><label for="f-${n}">${text}</label><input id="f-${n}" name="${n}" ${kind} autocomplete="off" aria-describedby="h-${n}"><small id="h-${n}">${hint}</small></div>`;
 page("bse-check/index.html", {
   title: "Check a BSE SME company against the main board rules",
   description: "Type a BSE SME company's figures and see which NSE and BSE main board rules it passes.",
   scripts: `<script type="module" src="{a}bse-check.js"></script>`,
   body: `<h1 id="bse-name">Check a BSE SME company</h1><p class="where" id="bse-line"></p><p class="notes" id="bse-warn" hidden></p>
-<p>BSE does not let websites read company filings automatically. Prices are filled in for you; please copy the other figures from the company's latest results and shareholding pattern. They stay in your own browser.</p>
+<p>BSE does not let websites read company filings automatically. Prices are filled in for you. Please copy the other figures from the company's filings. They stay in your own browser.</p>
 <p id="bse-links" hidden><a href="https://www.bseindia.com/corporates/ann.html" rel="noopener">Open BSE company filings</a></p>
-<form class="form" id="bse-form" data-years="${ys.join(",")}">
-${field("shares", "Total number of shares", "From the shareholding pattern")}${field("face", "Face value of one share, ₹")}${field("listed", "Date of listing on BSE SME", "", "date")}
-${field("holders", "Public shareholders", "Number of people, without promoters, at the end of the last quarter")}${field("promoter", "Promoter holding, %")}${field("networth", `Net worth FY ${ys[0]}, ₹ Cr`, "Share capital + reserves")}
-${field("rev", `Revenue FY ${ys[0]}, ₹ Cr`)}${field("pat", `Profit after tax FY ${ys[0]}, ₹ Cr`)}<div id="mcap-box">${field("mcap", "Average market cap, 3 months, ₹ Cr")}</div>
-${ys.map((y, i) => field(`e${i + 1}`, `EBITDA FY ${y}, ₹ Cr`, i ? "" : "Profit before tax + interest + depreciation − other income")).join("")}
+<form class="form" id="bse-form" data-years="${ys.join(",")}" novalidate>
+<fieldset><legend>From the latest shareholding pattern</legend>
+${field("shares", "Total number of shares", "Total shares held, in the row Total")}
+${field("holders", "Public shareholders", "Number of shareholders in the row Public, at the end of the last quarter")}
+${field("promoter", "Promoter holding, %", "Percentage of shares, in the row Promoter and Promoter Group")}
+</fieldset>
+<fieldset><legend>From the yearly results, in ₹ crore</legend>
+<p class="small">Use the consolidated results if the company has them. If the results are in lakh, divide by 100. For a loss, put a minus sign first.</p>
+${field("rev", `Revenue FY ${ys[0]}, ₹ Cr`, "Revenue from operations, without other income")}
+${field("pat", `Profit after tax FY ${ys[0]}, ₹ Cr`, "Profit or loss for the year, after tax")}
+${field("networth", `Net worth FY ${ys[0]}, ₹ Cr`, "Balance sheet: share capital + reserves")}
+${ys.map((y, i) => field(`e${i + 1}`, `Operating profit (EBITDA) FY ${y}, ₹ Cr`, `${i ? `FY ${y} results: profit` : "Profit"} before tax + finance cost + depreciation − other income`)).join("\n")}
+</fieldset>
+<fieldset><legend>About the share</legend>
+${field("face", "Face value of one share, ₹", "In the yearly results, next to the share capital. Often 10.")}
+${field("listed", "Date of listing on BSE SME", "First day of trading, from BSE's listing notice or the annual report", 'type="date"')}
+${field("mcap", "Average market cap, 3 months, ₹ Cr", "Average closing price of the last 3 months × number of shares ÷ 1,00,00,000")}
+</fieldset>
 </form><div id="answer"></div><noscript><p>This page needs JavaScript.</p></noscript>`,
 });
 
