@@ -8,7 +8,8 @@ import { esc, fmt, mark, routeView, differences, history, inWords, verdictText, 
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, ".."), dist = join(root, "dist");
 const facts = JSON.parse(readFileSync(join(root, "build", "facts.json"), "utf8"));
-const SITE = process.env.BASE_URL || "https://smemigration.github.io/";
+const SITE = (process.env.BASE_URL || "https://smemigration.github.io/").replace(/\/*$/, "/"); // may end in a sub-folder
+const address = (path) => SITE + path.replace(/index\.html$/, "").split("/").map(encodeURIComponent).join("/");
 const NAME = "SME Migration";
 const list = Object.values(facts.nse), until = list[0].data_until;
 if (list.length < 300) throw new Error(`Only ${list.length} companies: refusing to publish`);
@@ -20,12 +21,13 @@ const version = createHash("sha256").update(FILES.map((f) => readFileSync(join(h
 mkdirSync(join(dist, "a", version), { recursive: true });
 for (const f of FILES) copyFileSync(join(here, f), join(dist, "a", version, f)); // new folder per change: no stale cache
 
-const updated = facts.run.at ? `${longDate(facts.run.at.slice(0, 10))}, ${facts.run.at.slice(11, 16)}` : "";
+const ran = facts.run?.at; // missing until the first daily run
+const updated = ran ? ` Last updated ${longDate(ran.slice(0, 10))}, ${ran.slice(11, 16)} (India time).` : "";
 const pages = [];
 
 function page(path, { title, description, body, scripts = "", noindex }) {
   const depth = path.split("/").length - 1, up = noindex ? new URL(SITE).pathname : "../".repeat(depth) || "./";
-  const nav = [["", "Companies"], ["bse-check/", "BSE SME check"], ["compare/", "NSE and BSE compared"], ["rules/", "Rules and sources"]]
+  const nav = [["", "Companies"], ["bse-check/", "BSE SME check"], ["compare/", "NSE vs BSE"], ["rules/", "Rules"]]
     .map(([to, text]) => `<a href="${up}${to}"${path === `${to}index.html` ? ' aria-current="page"' : ""}>${text}</a>`).join("");
   const html = `<!DOCTYPE html>
 <html lang="en-IN" data-base="${up}" data-until="${until}">
@@ -34,17 +36,22 @@ function page(path, { title, description, body, scripts = "", noindex }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
-${noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${SITE}${path.replace(/index\.html$/, "")}">`}
-<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:type" content="website">
-<link rel="icon" href="${up}icon.svg" type="image/svg+xml">
+${noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${address(path)}">
+<meta property="og:url" content="${address(path)}">`}
+<meta property="og:type" content="website"><meta property="og:site_name" content="${NAME}"><meta property="og:locale" content="en_IN">
+<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}">
+<meta property="og:image" content="${SITE}icon.png"><meta property="og:image:width" content="512"><meta property="og:image:height" content="512"><meta name="twitter:card" content="summary">
+<link rel="icon" href="${up}icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="${up}icon.png">
 <link rel="stylesheet" href="${up}a/${version}/style.css">
+<noscript><style>.search,.tools,.more,.show,.star{display:none!important}.panel[hidden]{display:block!important}#p-nse::before{content:"Move to NSE main board"}#p-bse::before{content:"Move to BSE main board"}</style></noscript>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="brand" href="${up}">${NAME}</a><nav aria-label="Main">${nav}</nav>${path === "index.html" ? "" : search("Search a company")}</div></header>
-<main class="wrap">
+<a class="jump" href="#main">Skip to the main part</a>
+<header class="top"><div class="wrap"><a class="brand" href="${up}">${NAME}</a><nav aria-label="Main">${nav}</nav>${path === "index.html" || noindex ? "" : search("Search a company")}</div></header>
+<main class="wrap" id="main" tabindex="-1">
 ${body}
 </main>
-<footer class="foot"><div class="wrap"><p>Prices up to ${longDate(until)}. Last updated ${updated} (India time). Figures come from the files companies submit to NSE and from the daily files of NSE and BSE.</p>
+<footer class="foot"><div class="wrap"><p>Prices up to ${longDate(until)}.${updated} Figures come from the files companies submit to NSE and from the daily files of NSE and BSE.</p>
 <p>This website is not connected to NSE, BSE or SEBI, and nothing here is investment advice. The exchange makes the final decision on every application.</p></div></footer>
 <script type="module" src="${up}a/${version}/app.js"></script>${scripts.replaceAll("{a}", `${up}a/${version}/`)}
 </body>
@@ -57,7 +64,7 @@ ${body}
 }
 
 function search(label, big) {
-  return `<div class="search${big ? " big" : ""}"><input type="search" placeholder="${label}" aria-label="${label}" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false"${big ? " autofocus" : ""}><ul class="hits" hidden></ul></div>`;
+  return `<div class="search${big ? " big" : ""}"><input type="search" placeholder="${label}" aria-label="${label}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="hits"><ul class="hits" id="hits" role="listbox" aria-label="Companies found" hidden></ul><span class="sr" role="status"></span></div>`;
 }
 
 // ── One page per NSE SME company ────────────────────────────────────────────
@@ -69,10 +76,11 @@ for (const d of list) {
   const [rev, ry] = lastOf(d.revenue_history), [eb, ey] = lastOf(d.ebitda_history), [nw, ny] = lastOf(d.net_worth_history);
   const box = (name, v, unit) => `<div><dt>${name}</dt><dd>${v === null || v === undefined ? "Not found" : fmt(v, unit)}</dd></div>`;
   const tab = (id, title, v, on) => `<button role="tab" type="button" id="t-${id}" data-route="${id}" aria-controls="p-${id}" aria-selected="${on}" tabindex="${on ? 0 : -1}">Move to<b>${title}</b>${verdictText(v)}</button>`;
+  const short = (v) => v.kind === "FAIL" ? `${v.failed.length} failed` : `none failed, ${v.open.length} to check`;
   const notes = (d.warnings || []).map((w) => `<li>${esc(w[0].toUpperCase() + w.slice(1))}.</li>`).join("");
   page(`company/${d.symbol}/index.html`, {
     title: `${d.name} (${d.symbol}): can it move to the main board?`,
-    description: `${d.name}, NSE SME: ${verdictText(own)} for the NSE main board. Every migration rule checked against published figures.`,
+    description: `${d.name}, NSE SME. NSE main board: ${short(own)}. BSE main board: ${short(direct)}. Every migration rule listed, and checked where published figures exist.`,
     body: `<h1>${esc(d.name)}</h1>
 <p class="where">Listed on NSE SME, symbol ${esc(d.symbol)}${d.first_trade_date ? `, since ${longDate(d.first_trade_date)} (${fmt(d.listed_years, "yrs")})` : ""}${d.series === "ST" ? ". Now in the trade-to-trade series (ST)" : ""}</p>
 <dl class="facts">${box("Market cap", d.market_cap_cr, "Cr")}${box(`Revenue${ry ? `, FY ${ry}` : ""}`, rev, "Cr")}${box(`EBITDA${ey ? `, FY ${ey}` : ""}`, eb, "Cr")}${box(`Net worth${ny ? `, FY ${ny}` : ""}`, nw, "Cr")}${box("Paid-up capital", d.paid_up_capital_cr, "Cr")}${box("Promoter holding", d.promoter_holding_pct, "%")}${box("Public shareholders", d.public_shareholders, "#")}${box("Last price", d.last_close, "Rs")}</dl>
@@ -90,28 +98,34 @@ ${history(d)}${d.holding_date ? `<p class="small">Shareholding pattern of ${long
 }
 
 // ── Home: every NSE SME company, closest to qualifying first ────────────────
-const cell = (v) => v.kind === "FAIL" ? `<span class="res fail">${v.failed.length} failed</span>` : `<span class="res manual">None failed, ${v.open.length} to check</span>`;
+const cell = (v) => v.kind === "FAIL" ? `<span class="res fail">${v.failed.length} failed</span>`
+  : v.kind === "PASS" ? `<span class="res pass">All passed</span>` : `<span class="res manual">None failed, ${v.open.length} to check</span>`;
 const rank = (d) => { const a = answers.get(d.symbol); return [a.own.failed.length, a.own.open.length, a.direct.failed.length, -(d.avg_mcap_3m_nse_cr || 0)]; };
 const sorted = [...list].sort((a, b) => { const x = rank(a), y = rank(b); return x.map((v, i) => v - y[i]).find((n) => n) || 0; });
+const usual = answers.get(sorted[0].symbol).own.open.length; // the example in the key matches the first row
 const clear = sorted.filter((d) => !answers.get(d.symbol).own.failed.length).length;
 page("index.html", {
   title: "SME Migration: which SME companies can move to the main board?",
   description: `All ${list.length} NSE SME companies checked against the NSE and BSE main board migration rules, updated every trading day.`,
   body: `<h1>Can this SME company move to the main board?</h1>
-<p>Type a company name, NSE symbol or BSE code. Every NSE and BSE migration rule is checked for you.</p>
-${search("Company name or symbol", true)}
+<p>Small companies are first listed on the SME section of NSE or BSE. To move to the main board they must meet the exchange's rules. Rules that use published figures are checked for you; the others are listed for you to check yourself.</p>
+${search("Name, symbol or BSE code", true)}
+<noscript><p>Search needs JavaScript. All NSE SME companies are in the list below.</p></noscript>
 <h2>All NSE SME companies</h2>
-<p>${clear} of ${list.length} companies pass every rule that can be checked from published figures for the NSE main board.</p>
+<p>${clear} of ${list.length} companies have no failed rule for the NSE main board so far. None is confirmed yet: each one still has rules to check yourself. An NSE SME company that meets the NSE rules can apply to NSE and BSE together; BSE then accepts NSE's in-principle approval.</p>
+<p>Prices up to ${longDate(until)}. For BSE SME companies, use the search above.</p>
+<dl class="key"><div><dt class="res fail">3 failed</dt><dd>3 rules are not met on the published figures.</dd></div>
+<div><dt class="res manual">None failed, ${usual} to check</dt><dd>Nothing has failed. For ${usual} rules you still need a document, a missing figure or a website such as SEBI or NCLT. The company page lists them.</dd></div></dl>
 <div class="tools"><label>Show <select id="filter"><option value="all">all companies</option><option value="nse">none failed for NSE main board</option><option value="bse">none failed for BSE main board</option><option value="age">listed for 3 years or more</option></select></label>
-<label>Sort by <select id="sort"><option value="best">closest to qualifying</option><option value="name">name</option><option value="size">market cap</option><option value="age">oldest listing</option></select></label><span id="count"></span></div>
-<table class="list"><thead><tr><th>Company</th><th>Listed since</th><th class="n">Average market cap, 3 months</th><th>NSE main board</th><th>BSE main board</th></tr></thead><tbody>
-${sorted.map((d) => { const a = answers.get(d.symbol); return `<tr data-name="${esc(d.name)}" data-size="${Math.round(d.avg_mcap_3m_nse_cr || 0)}" data-listed="${d.first_trade_date || "9"}" data-old="${d.listed_years >= 3 ? 1 : 0}" data-nse="${a.own.failed.length}" data-bse="${a.direct.failed.length}"><td><a href="company/${encodeURIComponent(d.symbol)}/">${esc(d.name)}</a><span class="sym">${esc(d.symbol)}</span></td><td data-l="Listed since">${d.first_trade_date ? longDate(d.first_trade_date) : ""}</td><td class="n" data-l="Average market cap">${d.avg_mcap_3m_nse_cr ? fmt(d.avg_mcap_3m_nse_cr, "Cr", 0) : "Not found"}</td><td data-l="NSE main board">${cell(a.own)}</td><td data-l="BSE main board">${cell(a.direct)}</td></tr>`; }).join("\n")}
+<label>Sort by <select id="sort"><option value="best">fewest failed, NSE main board</option><option value="bse">fewest failed, BSE main board</option><option value="size">highest market cap</option><option value="age">oldest listing</option><option value="name">name, A to Z</option></select></label><span id="count" role="status"></span></div>
+<table class="list"><thead><tr><th>Company</th><th>Listed since</th><th class="n">Average market cap, 3 months</th><th>Move to NSE main board</th><th>Move to BSE main board</th></tr></thead><tbody>
+${sorted.map((d) => { const a = answers.get(d.symbol); return `<tr data-size="${Math.round(d.avg_mcap_3m_nse_cr || 0)}" data-listed="${d.first_trade_date || "9"}"${d.listed_years >= 3 ? " data-old" : ""} data-nse="${a.own.failed.length}" data-bse="${a.direct.failed.length}"><td><a href="company/${encodeURIComponent(d.symbol)}/">${esc(d.name)}</a><span class="sym">${esc(d.symbol)}</span></td><td>${d.first_trade_date ? longDate(d.first_trade_date) : "Not found"}</td><td class="n">${d.avg_mcap_3m_nse_cr ? fmt(d.avg_mcap_3m_nse_cr, "Cr", 0) : "Not found"}</td><td>${cell(a.own)}</td><td>${cell(a.direct)}</td></tr>`; }).join("\n")}
 </tbody></table>
 <button class="more" type="button">Show more companies</button>`,
 });
 
 // ── BSE SME check ───────────────────────────────────────────────────────────
-const lastFY = Math.max(...list.flatMap((d) => Object.keys(d.revenue_history).map(Number)));
+const lastFY = Math.max(...list.flatMap((d) => Object.keys(d.revenue_history || {}).map(Number)));
 const ys = [lastFY, lastFY - 1, lastFY - 2];
 const field = (n, label, hint = "", type = "text") => `<label>${label}<input name="${n}" type="${type}"${type === "text" ? ' inputmode="decimal"' : ""} autocomplete="off">${hint ? `<small>${hint}</small>` : ""}</label>`;
 page("bse-check/index.html", {
@@ -123,7 +137,7 @@ page("bse-check/index.html", {
 <p id="bse-links" hidden><a href="https://www.bseindia.com/corporates/ann.html" rel="noopener">Open BSE company filings</a></p>
 <form class="form" id="bse-form" data-years="${ys.join(",")}">
 ${field("shares", "Total number of shares", "From the shareholding pattern")}${field("face", "Face value of one share, ₹")}${field("listed", "Date of listing on BSE SME", "", "date")}
-${field("holders", "Public shareholders", "Number of people, without promoters")}${field("promoter", "Promoter holding, %")}${field("networth", `Net worth FY ${ys[0]}, ₹ Cr`, "Share capital + reserves")}
+${field("holders", "Public shareholders", "Number of people, without promoters, at the end of the last quarter")}${field("promoter", "Promoter holding, %")}${field("networth", `Net worth FY ${ys[0]}, ₹ Cr`, "Share capital + reserves")}
 ${field("rev", `Revenue FY ${ys[0]}, ₹ Cr`)}${field("pat", `Profit after tax FY ${ys[0]}, ₹ Cr`)}<div id="mcap-box">${field("mcap", "Average market cap, 3 months, ₹ Cr")}</div>
 ${ys.map((y, i) => field(`e${i + 1}`, `EBITDA FY ${y}, ₹ Cr`, i ? "" : "Profit before tax + interest + depreciation − other income")).join("")}
 </form><div id="answer"></div><noscript><p>This page needs JavaScript.</p></noscript>`,
@@ -132,8 +146,8 @@ ${ys.map((y, i) => field(`e${i + 1}`, `EBITDA FY ${y}, ₹ Cr`, i ? "" : "Profit
 // ── Comparison and rules ────────────────────────────────────────────────────
 page("compare/index.html", {
   title: "NSE and BSE main board migration rules compared",
-  description: "The four ways an SME company can move to a main board, and only the rules that differ.",
-  body: `<h1>NSE and BSE rules compared</h1><p>Only the rules that differ are shown. Paid-up capital of ₹10 Cr, 3 years of listing and 20% promoter holding are the same everywhere.</p>${differences(Object.keys(ROUTES))}`,
+  description: "The four ways an SME company can move to a main board, and the main differences between their rules.",
+  body: `<h1>NSE and BSE rules compared</h1><p>An SME company can move to the main board of either exchange, so there are four sets of rules. The main differences are shown. Paid-up capital of ₹10 Cr, 3 years of listing and 20% promoter holding are the same everywhere. Smaller differences (complaints, audit remarks, lock-in, surveillance) are in the full rule list of each route.</p><p>An NSE SME company that meets the NSE rules can apply to NSE and BSE together; BSE then accepts NSE's in-principle approval.</p>${differences(Object.keys(ROUTES))}`,
 });
 
 page("rules/index.html", {
@@ -141,7 +155,7 @@ page("rules/index.html", {
   description: "Which NSE and BSE circulars are used, where every figure comes from and how it is calculated.",
   body: `<h1>Rules and sources</h1>
 <h2>Which rules are used</h2>
-<table class="diff"><thead><tr><th>Moving</th><th>Rules</th></tr></thead><tbody>${Object.values(ROUTES).map((r) => `<tr><th scope="row">${r.from} to ${r.to}</th><td data-l="Rules">${esc(r.source)}</td></tr>`).join("")}</tbody></table>
+<table class="diff"><thead><tr><th>Moving</th><th>Rules</th></tr></thead><tbody>${Object.values(ROUTES).map((r) => `<tr><th scope="row">${r.from} to ${r.to}</th><td data-l="Rules">${esc(r.source)}.${r.note ? ` ${esc(r.note)}` : ""}</td></tr>`).join("")}</tbody></table>
 <h2>What the results mean</h2>
 <table class="diff"><tbody><tr><th scope="row">${mark("PASS")}</th><td>The published figure meets the limit.</td></tr><tr><th scope="row">${mark("FAIL")}</th><td>The published figure does not meet the limit.</td></tr>
 <tr><th scope="row">${mark("MANUAL")}</th><td>The rule needs a document or a search on another website, or the figure was not found. It is never guessed.</td></tr></tbody></table>
@@ -159,14 +173,16 @@ page("rules/index.html", {
 <p>Found a wrong figure? Compare it with the filing linked on the company page. If the filing itself is wrong, only the company can correct it with NSE.</p>`,
 });
 
-page("404.html", { title: "Page not found", description: "Page not found", noindex: true,
-  body: `<h1>This page is not here</h1><p>The company may have moved to the main board already, or changed its symbol. Search by name:</p>${search("Company name or symbol", true)}` });
+page("404.html", { title: `Page not found: ${NAME}`, description: "Page not found", noindex: true,
+  body: `<h1>This page is not here</h1><p>The company may have moved to the main board already, or changed its symbol. Search by name, or see <a href="${new URL(SITE).pathname}">all NSE SME companies</a>.</p>${search("Name, symbol or BSE code", true)}` });
 
 // ── Data files, icon, sitemap ───────────────────────────────────────────────
 writeFileSync(join(dist, "search.json"), JSON.stringify([...list.map((d) => [d.symbol, d.name, "N"]), ...Object.values(facts.bse).map((b) => [b.code, b.name, "B"])]));
 writeFileSync(join(dist, "bse.json"), JSON.stringify(facts.bse));
 writeFileSync(join(dist, "icon.svg"), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#14315c" d="M0 0h32v32H0z"/><path fill="#fff" d="M6 25v-6h6v6zm7 0V13h6v12zm7 0V7h6v18z"/></svg>`);
+// The same picture as a 512 × 512 PNG, for phones and for links shared on WhatsApp and similar.
+writeFileSync(join(dist, "icon.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAgAAAAIAAQMAAADOtka5AAAABlBMVEUUMVz///8gBP58AAAAdUlEQVR42u3MoQ0AAAjAMP5/GiwSQnCdXyMkSZIkSZIkSZIk6blsAQAAAAAAAAAAAAAAAAAAAAAAAAAATBYAAAAAAAAAAAAAAAAAAAAAAAAAAIDtAgAAAAAAAAAAAAAAAAAAAAAAAAAAIEmSJEmSJEmSJEnHCv5E5odlfo9TAAAAAElFTkSuQmCC", "base64"));
 writeFileSync(join(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${SITE}sitemap.xml\n`);
-writeFileSync(join(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `<url><loc>${SITE}${encodeURI(p)}</loc><lastmod>${until}</lastmod></url>`).join("\n")}\n</urlset>\n`);
+writeFileSync(join(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map((p) => `<url><loc>${address(p)}</loc><lastmod>${until}</lastmod></url>`).join("\n")}\n</urlset>\n`);
 writeFileSync(join(dist, ".nojekyll"), "");
 console.log(`${pages.length} pages, ${clear} companies with no failed NSE rule, prices up to ${until}`);

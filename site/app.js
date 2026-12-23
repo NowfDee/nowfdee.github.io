@@ -5,85 +5,141 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
 // ── Search ──────────────────────────────────────────────────────────────────
 let index;
-const loadIndex = () => (index ??= fetch(`${base}search.json`).then((r) => r.json()));
+const loadIndex = () => (index ??= fetch(`${base}search.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .catch((e) => { index = null; throw e; })); // forget a failed download, so the next key press tries again
 const plain = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const FILLER = /\b(limited|ltd|private|pvt|and|the)\b/g; // written differently everywhere, so not compared
 
 function find(list, text) {
-  const q = plain(text), words = q.split(" ");
-  if (!q) return [];
+  const q = plain(text), words = (plain(q.replace(FILLER, " ")) || q).split(" "), joined = words.join("");
   return list.map((c) => {
-    const name = plain(c[1]), code = c[0].toLowerCase();
+    const name = plain(c[1]), code = plain(c[0]), cut = c[1].length >= 30 && name.split(" ").at(-1); // BSE cuts names at 30 letters
+    const has = (w) => name.includes(w) || code.includes(w) || (cut && cut.length > 2 && w.startsWith(cut));
     const score = code === q ? 0 : code.startsWith(q) ? 1 : name.startsWith(q) ? 2
-      : words.every((w) => name.includes(w) || code.includes(w)) ? 3 : 9;
+      : words.every(has) || name.replaceAll(" ", "").includes(joined) ? 3 : 9;
     return [score, c];
-  }).filter(([s]) => s < 9).sort((a, b) => a[0] - b[0] || a[1][1].localeCompare(b[1][1])).slice(0, 12).map(([, c]) => c);
+  }).filter(([s]) => s < 9).sort((a, b) => a[0] - b[0] || a[1][1].localeCompare(b[1][1])).slice(0, 30).map(([, c]) => c);
+}
+
+// Letters to add, remove or change before `typed` is the start of `word`.
+function slips(typed, word) {
+  let row = [...Array(word.length + 1).keys()];
+  for (const [i, t] of [...typed].entries()) {
+    const next = [i + 1];
+    for (let j = 1; j <= word.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (t === word[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return Math.min(...row);
+}
+
+// Used only when nothing matches: one or two wrong letters in a longer word are forgiven.
+function findClose(list, text) {
+  const words = plain(plain(text).replace(FILLER, " ")).split(" ").filter(Boolean);
+  if (!words.some((w) => w.length > 3)) return [];
+  return list.map((c) => {
+    const parts = [...plain(c[1]).split(" "), plain(c[0])];
+    const each = words.map((w) => [Math.min(...parts.map((p) => slips(w, p))), w.length < 4 ? 0 : w.length < 8 ? 1 : 2]);
+    return [each.every(([n, most]) => n <= most) ? each.reduce((sum, [n]) => sum + n, 0) : 99, c];
+  }).filter(([s]) => s < 99).sort((a, b) => a[0] - b[0] || a[1][1].localeCompare(b[1][1])).slice(0, 6).map(([, c]) => c);
 }
 const link = ([code, , ex]) => ex === "N" ? `${base}company/${encodeURIComponent(code)}/` : `${base}bse-check/?code=${encodeURIComponent(code)}`;
 
 for (const box of $$(".search")) {
-  const input = $("input", box), hits = $(".hits", box);
-  let on = -1, found = [];
-  const close = () => { hits.hidden = true; on = -1; input.setAttribute("aria-expanded", "false"); };
+  const input = $("input", box), hits = $(".hits", box), said = $('[role="status"]', box);
+  let on = -1;
+  const options = () => $$('[role="option"]', hits);
+  const close = () => { hits.hidden = true; on = -1; said.textContent = ""; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
+  const choose = (i) => { // the row that Enter opens
+    on = i;
+    options().forEach((li, k) => { li.classList.toggle("on", k === i); li.setAttribute("aria-selected", k === i); });
+    if (i < 0) input.removeAttribute("aria-activedescendant"); else input.setAttribute("aria-activedescendant", `hit${i}`);
+  };
+  const line = (text) => { const li = document.createElement("li"); li.className = "line"; li.setAttribute("role", "presentation"); li.textContent = text; return li; };
   const show = async () => {
     const text = input.value;
     if (!plain(text)) return close();
-    try { found = find(await loadIndex(), text); } catch { return; }
+    let list = [], found = [], guess = false, note = "";
+    try {
+      list = await loadIndex();
+      found = find(list, text);
+      if (!found.length) { found = findClose(list, text); guess = found.length > 0; }
+      note = guess ? "No exact match. Did you mean:" : found.length ? ""
+        : "No SME company found. Check the spelling or type fewer letters. Companies already on a main board are not listed here.";
+    } catch { note = "The list of companies could not be loaded. Check your internet connection and type again."; }
     if (input.value !== text) return;
-    hits.replaceChildren(...found.map((c, i) => {
+    hits.replaceChildren(...(note ? [line(note)] : []), ...found.map((c, i) => {
       const li = document.createElement("li"), a = document.createElement("a"), s = document.createElement("span");
-      li.className = i === on ? "on" : "";
+      li.id = `hit${i}`;
+      li.setAttribute("role", "option");
       a.href = link(c);
-      a.append(c[1]);
+      a.tabIndex = -1;
       s.textContent = `${c[2] === "N" ? "NSE SME" : "BSE SME"} ${c[0]}`;
-      a.append(s);
+      a.append(c[1], " ", s);
       li.append(a);
       return li;
     }));
-    if (!found.length) {
-      const p = document.createElement("p");
-      p.textContent = "No SME company with this name. Companies already on a main board are not listed here.";
-      hits.replaceChildren(p);
-    }
     hits.hidden = false;
+    hits.scrollTop = 0;
     input.setAttribute("aria-expanded", "true");
+    said.textContent = note || `${found.length} ${found.length === 1 ? "company" : "companies"} found`;
+    choose(found.length && !guess ? 0 : -1); // a guess is never opened without choosing it
   };
   input.addEventListener("focus", () => { loadIndex().catch(() => {}); if (input.value) show(); });
-  input.addEventListener("input", () => { on = -1; show(); });
+  input.addEventListener("input", show);
   input.addEventListener("keydown", async (e) => {
     if (e.key === "Escape") close();
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      on = Math.max(0, Math.min(found.length - 1, on + (e.key === "ArrowDown" ? 1 : -1)));
-      $$("li", hits).forEach((li, i) => { li.className = i === on ? "on" : ""; if (i === on) li.scrollIntoView({ block: "nearest" }); });
+      if (hits.hidden) return show();
+      const all = options();
+      if (!all.length) return;
+      choose(Math.max(0, Math.min(all.length - 1, on + (e.key === "ArrowDown" ? 1 : -1))));
+      all[on].scrollIntoView({ block: "nearest" });
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      if (!plain(input.value)) return;
-      found = find(await loadIndex(), input.value);
-      if (found.length) location.href = link(found[Math.max(on, 0)]); else show();
+      if (hits.hidden || on < 0) await show(); // typed faster than the list loaded
+      if (on >= 0) $("a", options()[on]).click();
     }
   });
+  box.addEventListener("focusout", (e) => { if (e.relatedTarget && !box.contains(e.relatedTarget)) close(); });
   document.addEventListener("click", (e) => { if (!box.contains(e.target)) close(); });
 }
+// With a mouse and keyboard, typing can start at once. On phones the keyboard would hide the page.
+if (matchMedia("(hover: hover) and (min-width: 681px)").matches) $(".search.big input")?.focus({ preventScroll: true });
 
 // ── List of companies ───────────────────────────────────────────────────────
 const table = $(".list");
 if (table) {
   const rows = $$("tbody tr", table), filter = $("#filter"), sort = $("#sort"), more = $(".more"), count = $("#count");
-  const STEP = 50;
-  let limit = STEP;
-  const order = { best: null, name: (a, b) => a.dataset.name.localeCompare(b.dataset.name), size: (a, b) => b.dataset.size - a.dataset.size,
-    age: (a, b) => a.dataset.listed.localeCompare(b.dataset.listed) };
+  const STEP = 50, MORE = 100;
+  // Kept in the browser's history, so coming back from a company page shows the same list.
+  const kept = history.state?.limit ? history.state : { limit: STEP, show: "all", by: "best" };
+  let limit = kept.limit;
+  filter.value = kept.show;
+  sort.value = kept.by;
+  const name = (r) => $("a", r).textContent;
+  const order = { best: null, bse: (a, b) => a.dataset.bse - b.dataset.bse, name: (a, b) => name(a).localeCompare(name(b)),
+    size: (a, b) => b.dataset.size - a.dataset.size, age: (a, b) => a.dataset.listed.localeCompare(b.dataset.listed) };
   const draw = () => {
     const f = filter.value, cmp = order[sort.value];
-    const list = rows.filter((r) => f === "all" || (f === "nse" && r.dataset.nse === "0") || (f === "bse" && r.dataset.bse === "0") || (f === "age" && r.dataset.old === "1"));
+    const list = rows.filter((r) => f === "all" || (f === "nse" && r.dataset.nse === "0") || (f === "bse" && r.dataset.bse === "0") || (f === "age" && "old" in r.dataset));
     if (cmp) list.sort(cmp);
-    $("tbody", table).replaceChildren(...list.slice(0, limit));
-    count.textContent = `${list.length} ${list.length === 1 ? "company" : "companies"}`;
-    more.hidden = list.length <= limit;
+    const shown = Math.min(limit, list.length), left = list.length - shown;
+    $("tbody", table).replaceChildren(...list.slice(0, shown));
+    table.hidden = !shown;
+    count.textContent = !shown ? "No company matches this choice today." : left ? `Showing ${shown} of ${list.length} companies` : `${shown} ${shown === 1 ? "company" : "companies"}`;
+    more.hidden = !left;
+    more.textContent = `Show ${Math.min(MORE, left)} more companies`;
+    history.replaceState({ limit, show: filter.value, by: sort.value }, "");
   };
   for (const el of [filter, sort]) el.addEventListener("change", () => { limit = STEP; draw(); });
-  more.addEventListener("click", () => { limit += 100; draw(); });
+  more.addEventListener("click", () => {
+    const from = limit;
+    limit += MORE;
+    draw();
+    $$("tbody a", table)[from]?.focus({ preventScroll: true }); // the keyboard goes on from the first new row
+  });
   draw();
 }
 

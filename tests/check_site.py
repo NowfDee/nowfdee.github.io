@@ -2,6 +2,7 @@
 import json
 import re
 import sys
+from urllib.parse import unquote
 from datetime import date
 from pathlib import Path
 
@@ -42,7 +43,7 @@ for p in pages:
     for link in re.findall(r'(?:href|src)="([^"#?]+)', text):
         if re.match(r"https?:|mailto:", link):
             continue
-        target = (p.parent / link).resolve()
+        target = (p.parent / unquote(link)).resolve()
         rel = target.relative_to(DIST.resolve()).as_posix() if target.is_relative_to(DIST.resolve()) else "outside"
         need(rel in files or (rel + "/index.html").lstrip("./") in files or rel == ".", f"broken link {link} on {p.relative_to(DIST)}")
 
