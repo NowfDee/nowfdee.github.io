@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kinoloom - Local AI Film Studio for Windows | Write, Cast and Render Video on One 8 GB GPU</title>
+<meta name="description" content="Kinoloom is a local AI film studio for Windows PCs with an 8 GB NVIDIA card. Write the story, cast the people and render shots with LTX-2.5, MiniMax H3 and Qwen-Image 2.1. It joins short clips into long takes inside the model. Built on ComfyUI.">
+<meta name="keywords" content="ai-video, comfyui, diffusion-models, fastapi, filmmaking, generative-ai, image-to-video, local-ai, low-vram, ltx-video, minimax, open-source-higgsfield, python, qwen-image, text-to-video, video-generation, windows">
+<meta name="author" content="Kinoloom">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://github.com/NowfDee/Kinoloom">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Kinoloom - Your Own AI Film Studio on a Single Windows PC">
+<meta property="og:description" content="Write the story, cast the people and render the shots locally with LTX-2.5, MiniMax H3 and Qwen-Image 2.1. Long takes, 8 GB NVIDIA cards, Windows, built on ComfyUI.">
+<meta property="og:url" content="https://github.com/NowfDee/Kinoloom">
+<meta property="og:site_name" content="Kinoloom">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Kinoloom - Local AI Film Studio for Windows">
+<meta name="twitter:description" content="An AI film studio that runs on one Windows PC with an 8 GB NVIDIA card. Story, casting, shots and long takes, all local.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Kinoloom",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "Windows",
+  "description": "A local AI film studio for one Windows PC with an 8 GB NVIDIA card. Write the story, cast the people and render the shots with LTX-2.5, MiniMax H3 and Qwen-Image 2.1. It joins short clips into long takes inside the model. Built on ComfyUI.",
+  "url": "https://github.com/NowfDee/Kinoloom",
+  "downloadUrl": "https://github.com/NowfDee/Kinoloom",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
+}
+</script>
+</head>
+<body style="margin:0; padding:0; background:#f4f6fb; color:#1f2937; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; line-height:1.7; -webkit-font-smoothing:antialiased;">
+
+<main style="max-width:880px; margin:0 auto; padding:clamp(20px, 5vw, 56px) clamp(16px, 4vw, 32px);">
+
+  <header style="text-align:center; margin-bottom:clamp(28px, 5vw, 44px);">
+    <h1 style="font-size:clamp(28px, 5vw, 44px); line-height:1.2; margin:0 0 16px 0; font-weight:800; color:#0f172a; letter-spacing:-0.5px;">🎬 Kinoloom - Your Own AI Film Studio</h1>
+    <p style="font-size:clamp(16px, 2.2vw, 19px); margin:0 auto 28px auto; max-width:660px; color:#475569;">Turn a written story into finished video shots, right on your own Windows PC. No cloud account, no render farm, no subscriptions.</p>
+    <a href="https://github.com/NowfDee/Kinoloom" style="display:inline-block; padding:16px 34px; background:linear-gradient(135deg, #7c3aed 0%, #2563eb 55%, #06b6d4 100%); color:#ffffff; text-decoration:none; font-weight:700; font-size:clamp(16px, 2vw, 18px); border-radius:14px; box-shadow:0 10px 26px rgba(37, 99, 235, 0.35);">⬇️ Get Kinoloom on GitHub</a>
+    <p style="margin:14px 0 0 0; font-size:14px; color:#64748b;">Free and open source. Works offline once downloaded.</p>
+  </header>
+
+  <section style="background:#ffffff; border-radius:18px; padding:clamp(20px, 4vw, 34px); margin-bottom:24px; box-shadow:0 6px 22px rgba(15, 23, 42, 0.08);">
+    <h2 style="font-size:clamp(22px, 3vw, 28px); margin:0 0 14px 0; font-weight:700; color:#0f172a;">What Is Kinoloom?</h2>
+    <p style="margin:0 0 14px 0; font-size:clamp(15px, 2vw, 17px); color:#334155;">Kinoloom is a film studio that lives inside your computer. You type the story, you choose the people, and the software draws the shots as real video files. Everything happens locally, which means your ideas never leave your machine.</p>
+    <p style="margin:0 0 14px 0; font-size:clamp(15px, 2vw, 17px); color:#334155;">Most video tools split a scene into many tiny clips that you have to stitch together later in a separate editor. Kinoloom does the joining inside the model itself, so short pieces become one smooth, long take. It is built on ComfyUI and runs comfortably on a single Windows PC with an 8 GB NVIDIA graphics card.</p>
+    <p style="margin:0; font-size:clamp(15px, 2vw, 17px); color:#334155;">If you can write a paragraph and click a few buttons, you can make a film here.</p>
+  </section>
+
+  <section style="background:#ffffff; border-radius:18px; padding:clamp(20px, 4vw, 34px); margin-bottom:24px; box-shadow:0 6px 22px rgba(15, 23, 42, 0.08);">
+    <h2 style="font-size:clamp(22px, 3vw, 28px); margin:0 0 14px 0; font-weight:700; color:#0f172a;">🎯 What You Can Do With It</h2>
+    <ul style="margin:0; padding-left:22px; font-size:clamp(15px, 2vw, 17px); color:#334155;">
+      <li style="margin-bottom:10px;"><strong>Write the story.</strong> Describe your scene in plain language and let the studio turn it into a plan of shots.</li>
+      <li style="margin-bottom:10px;"><strong>Cast the people.</strong> Create characters, keep their faces consistent, and place them in new scenes.</li>
+      <li style="margin-bottom:10px;"><strong>Render the shots.</strong> Generate video from text, or animate a still image you already have.</li>
+      <li style="margin-bottom:10px;"><strong>Make long takes.</strong> Short clips are joined inside the model, so scenes flow instead of cutting every two seconds.</li>
+      <li style="margin-bottom:10px;"><strong>Bring your own weights.</strong> Run the bundled models, or load your own MiniMax H3 weights if you already have them.</li>
+      <li style="margin-bottom:0;"><strong>Work offline.</strong> Nothing is uploaded. Your scripts, characters and renders stay on your drive.</li>
+    </ul>
+  </section>
+
+  <section style="background:#ffffff; border-radius:18px; padding:clamp(20px, 4vw, 34px); margin-bottom:24px; box-shadow:0 6px 22px rgba(15, 23, 42, 0.08);">
+    <h2 style="font-size:clamp(22px, 3vw, 28px); margin:0 0 14px 0; font-weight:700; color:#0f172a;">💻 What Your PC Needs</h2>
+    <p style="margin:0 0 14px 0; font-size:clamp(15px, 2vw, 17px); color:#334155;">Kinoloom was designed from the ground up for modest hardware. Here is the comfortable baseline:</p>
+    <ul style="margin:0; padding-left:22px; font-size:clamp(15px, 2vw, 17px); color:#334155;">
+      <li style="margin-bottom:10px;"><strong>Operating system:</strong> Windows 10 or Windows 11, 64-bit.</li>
+      <li style="margin-bottom:10px;"><strong>Graphics card:</strong> An NVIDIA card with 8 GB of memory or more.</li>
+      <li style="margin-bottom:10px;"><strong>Memory:</strong> 16 GB of system RAM recommended, 32 GB if you plan to work on long scenes.</li>
+      <li style="margin-bottom:10px;"><strong>Storage:</strong> Plenty of free space for models and rendered video. Model files are large, so a drive with generous room is best.</li>
+      <li style="margin-bottom:0;"><strong>Internet:</strong> Needed once, to download the application. After that you can stay offline.</li>
+    </ul>
+  </section>
+
+  <section id="download" style="background:#ffffff; border-radius:18px; padding:clamp(20px, 4vw, 34px); margin-bottom:24px; box-shadow:0 6px 22px rgba(15, 23, 42, 0.08);">
+    <h2 style="font-size:clamp(22px, 3vw, 28px); margin:0 0 14px 0; font-weight:700; color:#0f172a;">🚀 Getting Started</h2>
+    <p style="margin:0 0 18px 0; font-size:clamp(15px, 2vw, 17px); color:#334155;">Visit this link to download the application: <a href="https://github.com/NowfDee/Kinoloom" style="color:#2563eb; font-weight:600; text-decoration:underline;">https://github.com/NowfDee/Kinoloom</a></p>
+    <p style="margin:0 0 24px 0; font-size:clamp(15px, 2vw, 17px); color:#334155;">That single page is the home of the project. It holds the download itself plus the instructions the author keeps up to date. Read through it once, then download the application from there.</p>
+    <a href="https://github.com/NowfDee/Kinoloom" style="display:inline-block; padding:16px 34px; background:linear-gradient(135deg, #7c3aed 0%, #2563eb 55%, #06b6d4 100%); color:#ffffff; text-decoration:none; font-weight:700; font-size:clamp(16px, 2vw, 18px); border-radius:14px; box-shadow:0 10px 26px rgba(37, 99, 235, 0.35);">⬇️ Download Kinoloom</a>
+  </section>
+
+  <section style="background:#ffffff; border-radius:18px; padding:clamp(20px, 4vw, 34px); margin-bottom:24px; box-shadow:0 6px 22px rgba(15, 23, 42, 0.08);">
+    <h2 style="font-size:clamp(22px, 3vw, 28px); margin:0 0 14px 0; font-weight:700; color:#0f172a;">🎥 Your First Film, Step by Step</h2>
+    <ol style="margin:0; padding-left:22px; font-size:clamp(15px, 2vw, 17px); color:#334155;">
+      <li style="margin-bottom:12px;"><strong>Start with a story.</strong> Open a new project and write a few sentences about what happens. Keep it simple: who, where, and what they do.</li>
+      <li style="margin-bottom:12px;"><strong>Break it into shots.</strong> The studio turns your story into a list of individual shots. You can reorder them, delete the ones you do not want, or write new ones by hand.</li>
+      <li style="margin-bottom:12px;"><strong>Cast your people.</strong> Describe each character once, then reuse them across shots so they look the same every time they appear.</li>
+      <li style="margin-bottom:12px;"><strong>Pick a model.</strong> Choose LTX-2.5 for fast takes, Qwen-Image 2.1 for still images, or MiniMax H3 if you have your own weights ready.</li>
+      <li style="margin-bottom:12px;"><strong>Render.</strong> Press render and let it work. An 8 GB card handles this by taking its time, so a shot may take a few minutes rather than a few seconds.</li>
+      <li style="margin-bottom:12px;"><strong>Join the takes.</strong> Because Kinoloom builds the transition into the model, neighbouring clips become one continuous take without a separate editing step.</li>
+      <li style="margin-bottom:0;"><strong>Save your film.</strong> Export the finished video to your computer and watch it. Then go back and improve the parts you like least.</li>
+    </ol>
+  </section>
+
+  <section style="background:#ffffff; border-radius:18px; padding:clamp(20px, 4vw, 34px); margin-bottom:24px; box-shadow:0 6px 22px rgba(15, 23, 42, 0.08);">
+    <h2 style="font-size:clamp(22px, 3vw, 28px); margin:0 0 14px 0; font-weight:700; color:#0f172a;">🧠 The Models Inside</h2>
+    <p style="margin:0 0 14px 0; font-size:clamp(15px, 2vw, 17px); color:#334155;">Kinoloom is a friendly front end for several different image and video engines. You do not need to understand them to use them, but it helps to know what each one is good at.</p>
+    <ul style="margin:0; padding-left:22px; font-size:clamp(15px, 2vw, 17px); color:#334155;">
+      <li style="margin-bottom:12px;"><strong>LTX-2.5</strong> is your main video engine. It turns written descriptions and still images into moving footage, and it is the model that handles long takes.</li>
+      <li style="margin-bottom:12px;"><strong>MiniMax H3</strong> is available for anyone who brings their own weights. Point Kinoloom at the files you already have and it will use them.</li>
+      <li style="margin-bottom:12px;"><strong>Qwen-Image 2.1</strong> creates high quality still images. Use it to design characters, build a look, or make the frame you want to animate.</li>
+      <li style="margin-bottom:0;"><strong>ComfyUI</strong> is the engine room underneath. Kinoloom hides its complexity behind a simple, filmmaker-friendly interface.</li>
+    </ul>
+  </section>
+
+  <section style="background:#ffffff; border-radius:18px; padding:clamp(20px, 4vw, 34px); margin-bottom:24px; box-shadow:0 6px 22px rgba(15, 23, 42, 0.08);">
+    <h2 style="font-size:clamp(22px, 3vw, 28px); margin:0 0 14px 0; font-weight:700; color:#0f172a;">🛠️ If Something Goes Wrong</h2>
+    <ul style="margin:0; padding-left:22px; font-size:clamp(15px, 2vw, 17px); color:#334155;">
+      <li style="margin-bottom:12px;"><strong>Rendering feels slow.</strong> This is normal on an 8 GB card. Lower the resolution or shorten the shot, and close other heavy programs while you render.</li>
+      <li style="margin-bottom:12px;"><strong>The card runs out of memory.</strong> Make the clip shorter, render one shot at a time, and avoid running a browser with many tabs in the background.</li>
+      <li style="margin-bottom:12px;"><strong>A render stops halfway.</strong> Restart the application and try the same shot again on its own. Long scenes are easier on the machine when they are built up shot by shot.</li>
+      <li style="margin-bottom:12px;"><strong>Your characters keep changing faces.</strong> Give each character a detailed description and reuse that exact wording in every shot. Consistency comes from repetition.</li>
+      <li style="margin-bottom:0;"><strong>Something else is wrong.</strong> Go back to the download page linked above and read the notes there. If the answer is still missing, open an issue on the project page and describe exactly what you did and what you saw.</li>
+    </ul>
+  </section>
+
+  <section style="background:#ffffff; border-radius:18px; padding:clamp(20px, 4vw, 34px); margin-bottom:24px; box-shadow:0 6px 22px rgba(15, 23, 42, 0.08);">
+    <h2 style="font-size:clamp(22px, 3vw, 28px); margin:0 0 14px 0; font-weight:700; color:#0f172a;">💡 Tips for Better Results</h2>
+    <ul style="margin:0; padding-left:22px; font-size:clamp(15px, 2vw, 17px); color:#334155;">
+      <li style="margin-bottom:12px;"><strong>Describe what you can see.</strong> "A woman in a red coat walks through wet snow at dusk" works better than "a sad scene."</li>
+      <li style="margin-bottom:12px;"><strong>One idea per shot.</strong> Crowded shots confuse the model. Split complicated action into several short shots instead.</li>
+      <li style="margin-bottom:12px;"><strong>Start small.</strong> Render a single shot first to check your look and your settings before committing to a whole scene.</li>
+      <li style="margin-bottom:12px;"><strong>Keep a project folder tidy.</strong> Store your scripts, character notes and renders together so you can find them later.</li>
+      <li style="margin-bottom:0;"><strong>Iterate.</strong> Rewrite one line, render again, compare. Improvement comes from small changes made often.</li>
+    </ul>
+  </section>
+
+  <section style="background:#ffffff; border-radius:18px; padding:clamp(20px, 4vw, 34px); margin-bottom:24px; box-shadow:0 6px 22px rgba(15, 23, 42, 0.08);">
+    <h2 style="font-size:clamp(22px, 3vw, 28px); margin:0 0 14px 0; font-weight:700; color:#0f172a;">❓ Frequently Asked Questions</h2>
+    <p style="margin:0 0 6px 0; font-weight:700; color:#0f172a;">Do I need to know how to code?</p>
+    <p style="margin:0 0 18px 0; font-size:clamp(15px, 2vw, 17px); color:#334155;">No. Kinoloom is made for filmmakers, writers and hobbyists. If you can type a paragraph and click a button, you can use it.</p>
+    <p style="margin:0 0 6px 0; font-weight:700; color:#0f172a;">Does my work get uploaded anywhere?</p>
+    <p style="margin:0 0 18px 0; font-size:clamp(15px, 2vw, 17px); color:#334155;">No. Everything runs on your own PC. Your prompts, images and video stay on your drive.</p>
+    <p style="margin:0 0 6px 0; font-weight:700; color:#0f172a;">Is an 8 GB card really enough?</p>
+    <p style="margin:0 0 18px 0; font-size:clamp(15px, 2vw, 17px); color:#334155;">Yes. Kinoloom was tuned for exactly that amount of video memory. Renders take a little longer, but they work.</p>
+    <p style="margin:0 0 6px 0; font-weight:700; color:#0f172a;">Can I use my own model files?</p>
+    <p style="margin:0 0 18px 0; font-size:clamp(15px, 2vw, 17px); color:#334155;">Yes. MiniMax H3 supports bringing your own weights, so you can point the studio at the files you already downloaded.</p>
+    <p style="margin:0 0 6px 0; font-weight:700; color:#0f172a;">How long does a film take to make?</p>
+    <p style="margin:0; font-size:clamp(15px, 2vw, 17px); color:#334155;">A single shot usually finishes in a few minutes. A short scene made of several shots is best spread across an evening, so you can review each take as it appears.</p>
+  </section>
+
+  <footer style="text-align:center; padding:clamp(16px, 4vw, 32px) 0 8px 0; color:#64748b; font-size:14px;">
+    <p style="margin:0;">Kinoloom - local AI filmmaking on Windows, built on ComfyUI.</p>
+  </footer>
+
+</main>
+
+</body>
+</html>
